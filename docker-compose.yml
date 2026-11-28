@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: identity
+      POSTGRES_DB: identity
+    ports:
+      - "5432:5432"
+    volumes:
+      - identity_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U identity -d identity"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  identity-service:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4001:4001"
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      PUBLIC_BASE_URL: http://localhost:4001
+      DATABASE_URL: postgres://identity:identity@db:5432/identity
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change-me-to-a-long-random-string-at-least-32-chars}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-me-internal-key-16+chars}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin12345}
+    volumes:
+      - identity_uploads:/app/uploads
+
+volumes:
+  identity_db:
+  identity_uploads:
