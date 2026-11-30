@@ -1,0 +1,94 @@
+# Layout (this file sits in the parent folder):
+#
+#   mini-jira/
+#     docker-compose.yml
+#     .env                (copy of .env.example with your real values; never commit it)
+#     db/init-databases.sql
+#     identity-service/
+#     api-gateway/
+#
+# Only the gateway is published to the host (port 4000). Services can only be reached
+# through it, inside the compose network. PostgreSQL is published on 5432 for convenience;
+# remove that mapping if you do not need to open it with a DB tool.
+#
+# Each service gets ITS OWN database on the same PostgreSQL server (see db/init-databases.sql).
+# The init script runs only on an empty volume. If you ran an older version of this file
+# first, reset once with:  docker compose down -v
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - mini_jira_db:/var/lib/postgresql/data
+      - ./db/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d identity_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  identity-service:
+    build: ./identity-service
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "4001"
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      # Avatars are served through the gateway, so their public URL is the gateway's.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:4000}
+      DATABASE_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/identity_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin12345}
+    volumes:
+      - mini_jira_uploads:/app/uploads
+
+  project-service:
+    build: ./project-service
+    depends_on:
+      db:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    expose:
+      - "4002"
+    environment:
+      NODE_ENV: production
+      PORT: 4002
+      DATABASE_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/project_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
+      IDENTITY_SERVICE_URL: http://identity-service:4001
+
+  api-gateway:
+    build: ./api-gateway
+    depends_on:
+      - identity-service
+      - project-service
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      IDENTITY_SERVICE_URL: http://identity-service:4001
+      PROJECT_SERVICE_URL: http://project-service:4002
+      # Not built yet: the gateway answers 503 for their paths until they are added to this file
+      # (same pattern as project-service, with DATABASE_URL pointing at issue_db / notification_db).
+      ISSUE_SERVICE_URL: http://issue-service:4003
+      NOTIFICATION_SERVICE_URL: http://notification-service:4004
+      TRUST_PROXY: 0
+
+volumes:
+  mini_jira_db:
+  mini_jira_uploads:
