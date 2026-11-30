@@ -163,7 +163,17 @@ export async function updateProject(user, projectId, { name, description }) {
 export async function deleteProject(user, projectId) {
   const { project, access } = await loadAccess(user, projectId);
   if (!canDeleteProject(access)) throw forbidden('FORBIDDEN', 'Only a project Manager or an admin can delete the project');
-  await query('DELETE FROM projects WHERE id = $1', [projectId]); // members and types cascade
-  // The Issue Service deletes the project's issues when it receives this event.
-  await publish('project.deleted', { projectId, projectKey: project.key });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM projects WHERE id = $1', [projectId]); // members and types cascade
+    // The Issue Service deletes the project's issues, the Notification Service its notifications.
+    await publish('project.deleted', { projectId, projectKey: project.key }, client);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }

@@ -31,10 +31,30 @@ services:
       timeout: 5s
       retries: 20
 
+  # Message broker: services publish events here (outbox pattern) and consume the ones they need.
+  # Management UI: http://localhost:15672 (user and password from .env). Remove the ports if you don't need them.
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-mini}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - mini_jira_rabbit:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
   identity-service:
     build: ./identity-service
     depends_on:
       db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     expose:
       - "4001"
@@ -49,6 +69,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin12345}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-mini}:${RABBITMQ_PASSWORD}@rabbitmq:5672
     volumes:
       - mini_jira_uploads:/app/uploads
 
@@ -56,6 +77,8 @@ services:
     build: ./project-service
     depends_on:
       db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       identity-service:
         condition: service_started
@@ -68,12 +91,55 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
       IDENTITY_SERVICE_URL: http://identity-service:4001
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-mini}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+
+  issue-service:
+    build: ./issue-service
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+      project-service:
+        condition: service_started
+    expose:
+      - "4003"
+    environment:
+      NODE_ENV: production
+      PORT: 4003
+      DATABASE_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/issue_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
+      IDENTITY_SERVICE_URL: http://identity-service:4001
+      PROJECT_SERVICE_URL: http://project-service:4002
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-mini}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+
+  notification-service:
+    build: ./notification-service
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    expose:
+      - "4004"
+    environment:
+      NODE_ENV: production
+      PORT: 4004
+      DATABASE_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD}@db:5432/notification_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-mini}:${RABBITMQ_PASSWORD}@rabbitmq:5672
 
   api-gateway:
     build: ./api-gateway
     depends_on:
       - identity-service
       - project-service
+      - issue-service
+      - notification-service
     ports:
       - "4000:4000"
     environment:
@@ -83,8 +149,6 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       IDENTITY_SERVICE_URL: http://identity-service:4001
       PROJECT_SERVICE_URL: http://project-service:4002
-      # Not built yet: the gateway answers 503 for their paths until they are added to this file
-      # (same pattern as project-service, with DATABASE_URL pointing at issue_db / notification_db).
       ISSUE_SERVICE_URL: http://issue-service:4003
       NOTIFICATION_SERVICE_URL: http://notification-service:4004
       TRUST_PROXY: 0
@@ -92,3 +156,4 @@ services:
 volumes:
   mini_jira_db:
   mini_jira_uploads:
+  mini_jira_rabbit:

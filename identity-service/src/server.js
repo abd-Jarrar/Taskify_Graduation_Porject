@@ -4,6 +4,8 @@ import { runMigrations } from './db/migrate.js';
 import { pool } from './db/pool.js';
 import { startMaintenance } from './db/maintenance.js';
 import { ensureAdmin } from './db/seedAdmin.js';
+import { closeBroker } from './events/broker.js';
+import { startOutboxRelay, stopOutboxRelay } from './events/publisher.js';
 import { logger } from './logger.js';
 
 async function main() {
@@ -11,13 +13,17 @@ async function main() {
   await ensureAdmin();
   startMaintenance();
 
+  startOutboxRelay();
+
   const server = app.listen(config.PORT, () =>
     logger.info('identity-service listening', { port: config.PORT, env: config.NODE_ENV }),
   );
 
   const shutdown = (signal) => {
     logger.info('shutting down', { signal });
+    stopOutboxRelay();
     server.close(async () => {
+      await closeBroker();
       await pool.end();
       process.exit(0);
     });

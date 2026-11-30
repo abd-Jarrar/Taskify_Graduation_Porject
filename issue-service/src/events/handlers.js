@@ -1,0 +1,50 @@
+import { query } from '../db/pool.js';
+import { forgetProject } from '../services/projectClient.js';
+
+/*
+ * Reactions to events from other services. Each handler is idempotent (running it twice
+ * changes nothing the second time), because a broker delivers at least once.
+ * The RabbitMQ consumer (src/server.js) just calls dispatch(event, payload); until then the same
+ * dispatcher is reachable through POST /internal/events.
+ */
+const OPEN = "status <> 'DONE'";
+
+async function unassignOpenInProject({ projectId, userId }) {
+  const { rowCount } = await query(
+    `UPDATE issues SET assignee_id = NULL, updated_at = now()
+     WHERE project_id = $1 AND assignee_id = $2 AND ${OPEN}`,
+    [projectId, userId],
+  );
+  return { unassigned: rowCount };
+}
+
+async function deleteProjectIssues({ projectId }) {
+  const { rowCount } = await query('DELETE FROM issues WHERE project_id = $1', [projectId]);
+  await query('DELETE FROM issue_counters WHERE project_id = $1', [projectId]);
+  forgetProject(projectId);
+  return { deleted: rowCount };
+}
+
+async function unassignOpenEverywhere({ userId }) {
+  const { rowCount } = await query(
+    `UPDATE issues SET assignee_id = NULL, updated_at = now() WHERE assignee_id = $1 AND ${OPEN}`,
+    [userId],
+  );
+  return { unassigned: rowCount };
+}
+
+const HANDLERS = {
+  'member.removed': { needs: ['projectId', 'userId'], run: unassignOpenInProject },
+  'project.deleted': { needs: ['projectId'], run: deleteProjectIssues },
+  'user.deactivated': { needs: ['userId'], run: unassignOpenEverywhere },
+  'user.deleted': { needs: ['userId'], run: unassignOpenEverywhere },
+};
+
+export async function dispatch(event, payload) {
+  const h = HANDLERS[event];
+  if (!h) return { ignored: true };
+  for (const field of h.needs) {
+    if (!payload[field]) throw new Error(`Event ${event} needs ${field}`);
+  }
+  return h.run(payload);
+}

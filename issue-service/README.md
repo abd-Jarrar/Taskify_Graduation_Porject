@@ -1,0 +1,77 @@
+# Mini Jira - Issue Service
+
+Issues and subtasks, with automatic keys (PRJ-1, PRJ-2, ...). Owns the `issues` and `issue_counters` tables in its
+**own database** (`issue_db`). It never reads another service's data: membership, roles and issue types come from
+the Project Service's `/internal` API, names and avatars from the Identity Service's.
+
+**Stack:** Node.js 20+ (ESM), Express 4, PostgreSQL 14+, zod. No CORS (the gateway owns it).
+
+## Quick start
+```bash
+cp .env.example .env     # DATABASE_URL -> your issue_db; same JWT_ACCESS_SECRET and INTERNAL_API_KEY as the other services
+# create the database once:  CREATE DATABASE issue_db;
+npm install
+npm run dev              # migrations run automatically, listens on :4003
+npm test
+```
+Identity and Project must be running. Set `RABBITMQ_URL` (same value in every service) so this service receives `member.removed`, `project.deleted`, `user.deactivated` and `user.deleted`. Clients reach this service only through the gateway:
+`http://localhost:4000/api/projects/:projectId/issues` and `http://localhost:4000/api/issues/:key`.
+
+## API (paths as the service sees them; clients prefix `/api`)
+All need `Authorization: Bearer <accessToken>`. Errors: `{ "error": { "code", "message", "details"? } }`.
+Anyone who may not see a project or issue gets **404**, never 403.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| POST | `/projects/:projectId/issues` | Manager, Developer | `{ title, description?, typeId?, priority?, status?, assigneeId? }`. Defaults: type Task, priority Medium, status To Do, unassigned. Only a Manager may set `assigneeId`. The reporter is the caller |
+| GET | `/projects/:projectId/issues` | member or admin | Paginated list (see filters) |
+| GET | `/issues/:key` | member or admin | Details: fields, `subtasks`, `progress { total, done }`, `parent`, and `permissions` for the caller (what the UI may enable) |
+| PATCH | `/issues/:key` | Manager | `{ title?, description?, priority?, typeId?, assigneeId? }`. `assigneeId: null` unassigns. A subtask's type is fixed |
+| PATCH | `/issues/:key/status` | Manager, or the assigned Developer | `{ status: TODO\|IN_PROGRESS\|DONE, confirm? }`. Finishing a parent with unfinished subtasks answers **409 `UNFINISHED_SUBTASKS`**; repeat with `confirm: true` to proceed (a warning, not a block). The parent is never completed automatically |
+| DELETE | `/issues/:key?confirm=true` | Manager | A parent with subtasks answers **409 `HAS_SUBTASKS`** until `confirm=true`; the subtasks are deleted with it |
+| POST | `/issues/:key/subtasks` | Manager, Developer | `{ title, description?, priority?, assigneeId? }`. Type is the project's Subtask type; status To Do |
+
+**List filters** (`GET /projects/:projectId/issues`): `status`, `priority`, `typeId` (comma-separated, e.g. `status=TODO,DONE`),
+`assignee` (user ids and/or `me` and `unassigned`, comma-separated), `search` (title or key), `includeSubtasks=true`
+(subtasks are hidden by default: they are not board cards), `sort` (`created`, `updated`, `priority`, `status`, `key`), `order`
+(`asc`/`desc`; for priority, `desc` = High first), `page`, `pageSize` (default 25, max 50).
+Different filters combine with **AND**; values inside one filter with **OR**.
+
+Internal (header `X-Internal-API-Key`, never routed by the gateway):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/internal/projects/:id/members/:userId/open-issues` | `{ count }`: open issues assigned to a member (the Project Service uses it to warn before removal) |
+| GET | `/internal/stats` | `{ issues }` for the admin dashboard |
+| POST | `/internal/events` | `{ event, payload }`: the same handler the RabbitMQ consumer will call (see below) |
+
+## Rules
+- **Permissions:** view = any member, or an Admin (read-only if not a member); create = Manager, Developer; edit, assign, delete = Manager;
+  change status = Manager (any issue) or Developer (only issues assigned to them); Viewers read only.
+- **Keys:** `<project key>-<number>`, numbers per project, taken from a counter row locked inside the creating transaction (no duplicates under concurrency, never reused after a delete). Subtasks share the sequence.
+- **Assignee:** must be a member of the project, checked against the Project Service without cache.
+- **Issue types:** stored as `type_id`. A top-level issue uses a standalone type of the project; the Subtask type is only for subtasks.
+- **Subtasks:** one level; the parent must be a top-level issue of a standalone type; they have their own status and assignee; they follow their parent on delete.
+- **Caching:** a positive "is a member with role X" answer is reused for `MEMBERSHIP_CACHE_TTL_SECONDS` (default 30), so a removal or role change reaches this service within that time. Issue types are cached for an hour (they never change).
+- **If Project is down** requests answer 503; **if Identity is down** responses still work with `name: null`.
+
+## Events
+Emitted (logged only until RabbitMQ exists, ids only): `issue.assigned`, `issue.status_changed`.
+Handled by `src/events/handlers.js` (idempotent): `member.removed` (unassign that user's open issues in the project),
+`project.deleted` (delete the project's issues), `user.deactivated` / `user.deleted` (unassign their open issues everywhere).
+Until the broker is added nothing calls them automatically, so a removed member's issues stay assigned and a deleted project's issues remain;
+`POST /internal/events` runs the same code by hand.
+
+## Project structure
+```
+src/
+  app.js, server.js, config.js, logger.js
+  db/          pool, migrate, migrations/*.sql
+  domain/      permissions.js, issueRules.js, issueQuery.js   (pure rules, unit-tested)
+  middleware/  auth (JWT + internal key), validate, errorHandler
+  routes/      issues.routes.js, internal.routes.js
+  services/    issueService, projectClient, identityClient, serviceHttp
+  validation/  zod schemas
+  events/      publisher.js (outgoing), handlers.js (incoming)
+tests/         unit tests (node:test)
+```

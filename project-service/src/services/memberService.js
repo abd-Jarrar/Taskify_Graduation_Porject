@@ -59,22 +59,34 @@ export async function addMember(user, projectId, { email, role }) {
   if (!found) throw notFound('USER_NOT_FOUND', 'No user with this email');
   if (!found.isActive) throw badRequest('USER_DEACTIVATED', 'This user account is deactivated');
 
-  const { rows } = await query(
-    `INSERT INTO project_members (project_id, user_id, role, added_by) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (project_id, user_id) DO NOTHING RETURNING *`,
-    [projectId, found.id, role, user.id],
-  );
-  if (!rows[0]) throw new AppError(409, 'ALREADY_MEMBER', 'This user is already a member of the project');
-
-  await publish('member.added', {
-    projectId,
-    projectKey: project.key,
-    projectName: project.name,
-    userId: found.id,
-    role,
-    addedBy: user.id,
-  });
-  return toMember(rows[0], new Map([[found.id, found]]));
+  const client = await pool.connect();
+  let row;
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `INSERT INTO project_members (project_id, user_id, role, added_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (project_id, user_id) DO NOTHING RETURNING *`,
+      [projectId, found.id, role, user.id],
+    );
+    if (!rows[0]) throw new AppError(409, 'ALREADY_MEMBER', 'This user is already a member of the project');
+    row = rows[0];
+    // Same transaction as the insert (outbox), so the notification event cannot be lost.
+    await publish('member.added', {
+      projectId,
+      projectKey: project.key,
+      projectName: project.name,
+      userId: found.id,
+      role,
+      addedBy: user.id,
+    }, client);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return toMember(row, new Map([[found.id, found]]));
 }
 
 /** Runs `fn(client, members)` with the project row locked, so two role changes can't both remove the last Manager. */
@@ -130,14 +142,13 @@ export async function removeMember(user, projectId, targetUserId) {
       throw badRequest('LAST_MANAGER', 'The last Manager cannot be removed or leave; promote someone else first');
     }
     await client.query('DELETE FROM project_members WHERE project_id = $1 AND user_id = $2', [projectId, targetUserId]);
-  });
-
-  // The Issue Service unassigns this user's open issues when it receives this event.
-  await publish('member.removed', {
-    projectId,
-    projectKey: project.key,
-    userId: targetUserId,
-    removedBy: user.id,
-    left: leaving,
+    // The Issue Service unassigns this user's open issues when it receives this event.
+    await publish('member.removed', {
+      projectId,
+      projectKey: project.key,
+      userId: targetUserId,
+      removedBy: user.id,
+      left: leaving,
+    }, client);
   });
 }

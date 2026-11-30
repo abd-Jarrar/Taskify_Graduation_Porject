@@ -2,10 +2,14 @@ import app from './app.js';
 import { config } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { pool } from './db/pool.js';
+import { closeBroker } from './events/broker.js';
+import { startOutboxRelay, stopOutboxRelay } from './events/publisher.js';
 import { logger } from './logger.js';
 
 async function main() {
   if (config.AUTO_MIGRATE) await runMigrations();
+
+  startOutboxRelay();
 
   const server = app.listen(config.PORT, () =>
     logger.info('project-service listening', { port: config.PORT, env: config.NODE_ENV }),
@@ -13,7 +17,9 @@ async function main() {
 
   const shutdown = (signal) => {
     logger.info('shutting down', { signal });
+    stopOutboxRelay();
     server.close(async () => {
+      await closeBroker();
       await pool.end();
       process.exit(0);
     });

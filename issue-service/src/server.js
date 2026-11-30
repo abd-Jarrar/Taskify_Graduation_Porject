@@ -1,0 +1,45 @@
+import app from './app.js';
+import { config } from './config.js';
+import { runMigrations } from './db/migrate.js';
+import { pool } from './db/pool.js';
+import { brokerEnabled, closeBroker, startConsumer } from './events/broker.js';
+import { dispatch } from './events/handlers.js';
+import { startOutboxRelay, stopOutboxRelay } from './events/publisher.js';
+import { logger } from './logger.js';
+
+async function main() {
+  if (config.AUTO_MIGRATE) await runMigrations();
+
+  startOutboxRelay();
+  // Reacts to events from the other services (needs RABBITMQ_URL).
+  const consumer = brokerEnabled
+    ? startConsumer({
+        queue: 'issue-service.events',
+        bindings: ['member.removed', 'project.deleted', 'user.deactivated', 'user.deleted'],
+        handle: ({ event, payload }) => dispatch(event, payload),
+      })
+    : null;
+
+  const server = app.listen(config.PORT, () =>
+    logger.info('issue-service listening', { port: config.PORT, env: config.NODE_ENV }),
+  );
+
+  const shutdown = (signal) => {
+    logger.info('shutting down', { signal });
+    stopOutboxRelay();
+    consumer?.stop();
+    server.close(async () => {
+      await closeBroker();
+      await pool.end();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+main().catch((err) => {
+  logger.error('startup failed', { error: err.message, stack: err.stack });
+  process.exit(1);
+});

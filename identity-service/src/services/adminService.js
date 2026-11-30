@@ -128,11 +128,11 @@ export async function setStatus(actor, targetId, isActive) {
       action: isActive ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
       target: before,
     });
+    // Saved in the same transaction (outbox): the event exists if and only if the change was committed.
+    if (!isActive) await publish('user.deactivated', { userId: targetId }, client);
     return { user: rows[0], changed: true };
   });
 
-  // Published only after the commit, so no other service reacts to a change that was rolled back.
-  if (user.changed && !isActive) await publish('user.deactivated', { userId: targetId });
   return toUser(user.user);
 }
 
@@ -152,6 +152,6 @@ export async function deleteUser(actor, targetId) {
     const target = await lockTarget(client, targetId);
     await client.query('DELETE FROM users WHERE id = $1', [targetId]);
     await recordAudit(client, { actor, action: 'USER_DELETED', target, details: { role: target.global_role } });
+    await publish('user.deleted', { userId: targetId }, client);
   });
-  await publish('user.deleted', { userId: targetId });
 }

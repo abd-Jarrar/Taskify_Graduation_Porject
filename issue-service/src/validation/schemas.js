@@ -1,0 +1,80 @@
+import { z } from 'zod';
+
+const uuid = z.string().uuid('Invalid id');
+const priority = z.enum(['LOW', 'MEDIUM', 'HIGH']);
+const status = z.enum(['TODO', 'IN_PROGRESS', 'DONE']);
+const boolString = z.enum(['true', 'false']).default('false').transform((v) => v === 'true');
+
+// Comma-separated list in a query string: ?status=TODO,DONE
+const csv = (item, max) =>
+  z
+    .string()
+    .transform((s) => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))])
+    .pipe(z.array(item).max(max))
+    .optional();
+
+export const projectParamSchema = z.object({ projectId: uuid });
+
+export const keyParamSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z][A-Z0-9]{1,9}-[1-9]\d{0,8}$/, 'Invalid issue key'),
+});
+
+const title = z.string().trim().min(1, 'Title is required').max(200);
+const description = z.string().max(20000);
+
+export const createIssueSchema = z.object({
+  title,
+  description: description.default(''),
+  typeId: uuid.optional(),
+  priority: priority.default('MEDIUM'),
+  status: status.default('TODO'),
+  assigneeId: uuid.nullable().optional(),
+});
+
+export const createSubtaskSchema = z.object({
+  title,
+  description: description.default(''),
+  priority: priority.default('MEDIUM'),
+  assigneeId: uuid.nullable().optional(),
+});
+
+export const updateIssueSchema = z
+  .object({
+    title: title.optional(),
+    description: description.optional(),
+    priority: priority.optional(),
+    typeId: uuid.optional(),
+    assigneeId: uuid.nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Provide at least one field to update' });
+
+export const changeStatusSchema = z.object({
+  status,
+  confirm: z.boolean().default(false),
+});
+
+export const deleteQuerySchema = z.object({ confirm: boolString });
+
+export const listIssuesQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(25),
+  status: csv(status, 3),
+  priority: csv(priority, 3),
+  typeId: csv(uuid, 15),
+  assignee: csv(z.union([z.literal('me'), z.literal('unassigned'), uuid]), 10),
+  search: z.string().trim().max(100).optional(),
+  includeSubtasks: boolString,
+  sort: z.enum(['created', 'updated', 'priority', 'status', 'key']).default('created'),
+  order: z.enum(['asc', 'desc']).default('desc'),
+});
+
+export const internalMemberParamSchema = z.object({ id: uuid, userId: uuid });
+
+export const internalEventSchema = z.object({
+  event: z.enum(['member.removed', 'project.deleted', 'user.deactivated', 'user.deleted']),
+  payload: z.object({ projectId: uuid.optional(), userId: uuid.optional() }).passthrough(),
+});

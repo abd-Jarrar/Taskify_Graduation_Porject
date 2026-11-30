@@ -17,6 +17,8 @@ const schema = z.object({
   INTERNAL_API_KEY: z.string().min(16, 'must be at least 16 characters'),
   IDENTITY_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   AUTO_MIGRATE: bool,
+  // Optional. Without it events are only logged (no broker needed for local development).
+  RABBITMQ_URL: z.string().regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://').or(z.literal('')).optional().transform((v) => v || undefined),
 });
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ''));

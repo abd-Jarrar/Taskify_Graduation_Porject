@@ -1,0 +1,44 @@
+# Mini Jira - Notification Service
+
+In-app notifications. Owns the `notifications` and `processed_events` tables in its **own database** (`notification_db`).
+It has no HTTP dependency on other services: notifications are built from events received through RabbitMQ.
+
+**Stack:** Node.js 20+ (ESM), Express 4, PostgreSQL 14+, zod, amqplib. No CORS (the gateway owns it).
+
+## Quick start
+```bash
+cp .env.example .env     # DATABASE_URL -> your notification_db; same JWT_ACCESS_SECRET and INTERNAL_API_KEY as the others
+# create the database once:  CREATE DATABASE notification_db;
+npm install
+npm run dev              # migrations run automatically, listens on :4004
+npm test
+```
+Set `RABBITMQ_URL` (the same value in every service). Without it this service starts but never receives events.
+Clients reach it only through the gateway: `http://localhost:4000/api/notifications`.
+
+## What creates a notification
+| Event | Recipient | Message |
+|---|---|---|
+| `member.added` | the new member | You were added to the project "X" as Developer |
+| `issue.assigned` | the assignee | WEB-1 was assigned to you |
+| `issue.status_changed` | the issue's reporter and assignee, except whoever made the change | WEB-1 moved from To Do to In Progress |
+
+Never to the person who did the action. Comments, sprint extensions and email are not built yet.
+Also handled: `project.deleted` and `user.deleted` remove the related notifications.
+
+## API (clients prefix `/api`). All need a Bearer token and only ever touch the caller's own notifications
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/notifications` | `?unread=true&page=1&pageSize=20` (max 50). Returns `data`, `unreadCount`, `pagination`. Newest first |
+| GET | `/notifications/unread-count` | `{ unreadCount }` for the bell |
+| PATCH | `/notifications/:id/read` | Idempotent. Someone else's id gives 404 |
+| POST | `/notifications/read-all` | `{ updated, unreadCount: 0 }` |
+| DELETE | `/notifications/:id` | 204 |
+
+Each item: `{ id, type, message, projectId, data, isRead, readAt, createdAt }`. `data` holds ids (`issueKey`, `projectId`, ...) so the UI can link to the issue.
+Internal (service key only, never through the gateway): `GET /internal/stats`, `POST /internal/events` `{ id?, event, payload }`.
+
+## Notes
+- Delivery is at least once; the event id is stored with the notifications in one transaction, so a repeat creates nothing.
+- A failing message is retried once, then goes to the queue `notification-service.events.dead`.
+- Notifications older than `RETENTION_DAYS` (default 90) are deleted hourly.

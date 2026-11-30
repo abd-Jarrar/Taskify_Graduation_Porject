@@ -3,7 +3,7 @@
 //   GATEWAY_URL=http://localhost:4000 ADMIN_EMAIL=... ADMIN_PASSWORD=... node scripts/smoke-test.mjs
 // Needs Node 20+ (built-in fetch). Creates one throw-away user per run and deletes it at the end.
 // Registration is rate limited (REGISTER_RATE_LIMIT_PER_HOUR in the Identity Service, default 10 per IP),
-// and this script registers up to 4 times per run: raise that value (for example to 100) in development if you run it often.
+// and this script registers up to 5 times per run: raise that value (for example to 100) in development if you run it often.
 const BASE = process.env.GATEWAY_URL || 'http://localhost:4000';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@example.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin12345';
@@ -189,6 +189,204 @@ try {
 
     r = await call('PATCH', `/api/projects/${projectId}`, { token: omarToken, body: { name: 'Smoke Project 2' } });
     check('the Manager edits the project', r.status === 200 && r.json?.name === 'Smoke Project 2' && r.json?.key === key, JSON.stringify(r.json));
+
+    // ---- Issue Service (only if the gateway reports it as up) ----
+    if (health.json?.services?.issue?.status !== 'up') {
+      console.log('SKIP  issue service checks (issue-service is not running)');
+    } else {
+      const vera = { name: 'Vera Smoke', email: `smoke.vera+${stamp}@example.com`, password: 'Passw0rd123' };
+      r = await call('POST', '/api/auth/register', { body: vera });
+      const veraToken = r.json?.tokens?.accessToken;
+      const veraId = r.json?.user?.id;
+      const base = `/api/projects/${projectId}/issues`;
+
+      r = await call('POST', base, { token: veraToken, body: { title: 'Not a member' } });
+      check('a non-member cannot create issues (404, project hidden)', r.status === 404, JSON.stringify(r));
+
+      r = await call('POST', base, { token: saraToken, body: { title: '  First issue  ', description: 'made by a Developer' } });
+      const i1 = r.json?.key;
+      check(
+        'Developer creates an issue: first key, defaults To Do / Medium / Task, unassigned, reporter set',
+        r.status === 201 && i1 === `${key}-1` && r.json?.status === 'TODO' && r.json?.priority === 'MEDIUM' &&
+          r.json?.type?.name === 'Task' && r.json?.assignee === null && r.json?.reporter?.id === saraId && r.json?.title === 'First issue',
+        JSON.stringify(r.json),
+      );
+
+      r = await call('POST', base, { token: saraToken, body: { title: 'Sneaky', assigneeId: saraId } });
+      check('a Developer cannot assign on creation (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('POST', base, { token: saraToken, body: { title: '' } });
+      check('an empty title is rejected (400)', r.status === 400, JSON.stringify(r));
+
+      r = await call('POST', base, { token: omarToken, body: { title: 'Second issue', priority: 'HIGH', assigneeId: veraId } });
+      check('assignee must be a project member (400)', r.status === 400 && r.json?.error?.code === 'ASSIGNEE_NOT_MEMBER', JSON.stringify(r));
+
+      r = await call('POST', base, { token: omarToken, body: { title: 'Second issue', priority: 'HIGH' } });
+      const i2 = r.json?.key;
+      check('Manager creates the second issue: next key', r.status === 201 && i2 === `${key}-2` && r.json?.priority === 'HIGH', JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i1}`, { token: saraToken, body: { title: 'Hacked' } });
+      check('a Developer cannot edit an issue (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('PATCH', `/api/issues/${i1}`, { token: omarToken, body: { assigneeId: saraId, priority: 'LOW' } });
+      check('Manager assigns the issue to Sara', r.status === 200 && r.json?.assignee?.id === saraId && r.json?.assignee?.name === sara.name && r.json?.priority === 'LOW', JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i1}/status`, { token: saraToken, body: { status: 'IN_PROGRESS' } });
+      check('the assignee moves her own card', r.status === 200 && r.json?.status === 'IN_PROGRESS', JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i2}/status`, { token: saraToken, body: { status: 'IN_PROGRESS' } });
+      check('a Developer cannot move a card assigned to nobody or someone else (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('PATCH', `/api/issues/${i2}/status`, { token: omarToken, body: { status: 'IN_PROGRESS' } });
+      check('the Manager moves any card', r.status === 200 && r.json?.status === 'IN_PROGRESS', JSON.stringify(r.json));
+
+      // viewer
+      r = await call('POST', `/api/projects/${projectId}/members`, { token: omarToken, body: { email: vera.email, role: 'VIEWER' } });
+      check('add Vera as Viewer', r.status === 201, JSON.stringify(r));
+
+      r = await call('GET', `/api/issues/${i1}`, { token: veraToken });
+      check('a Viewer can read issues', r.status === 200 && r.json?.permissions?.canEdit === false && r.json?.permissions?.canChangeStatus === false, JSON.stringify(r.json));
+
+      r = await call('POST', base, { token: veraToken, body: { title: 'Viewer issue' } });
+      check('a Viewer cannot create issues (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('PATCH', `/api/issues/${i1}/status`, { token: veraToken, body: { status: 'DONE' } });
+      check('a Viewer cannot change status (403)', r.status === 403, JSON.stringify(r));
+
+      // subtasks
+      r = await call('POST', `/api/issues/${i1}/subtasks`, { token: omarToken, body: { title: 'Sub A', assigneeId: saraId } });
+      const s1 = r.json?.key;
+      check('Manager creates a subtask: next key, type Subtask, linked to the parent', r.status === 201 && s1 === `${key}-3` && r.json?.type?.name === 'Subtask' && r.json?.parent?.key === i1 && r.json?.assignee?.id === saraId, JSON.stringify(r.json));
+
+      r = await call('POST', `/api/issues/${s1}/subtasks`, { token: omarToken, body: { title: 'Too deep' } });
+      check('a subtask cannot have subtasks (400)', r.status === 400 && r.json?.error?.code === 'SUBTASK_OF_SUBTASK', JSON.stringify(r));
+
+      r = await call('POST', `/api/issues/${i1}/subtasks`, { token: saraToken, body: { title: 'Sub B' } });
+      const s2 = r.json?.key;
+      check('a Developer may create a subtask (starts unassigned)', r.status === 201 && r.json?.assignee === null, JSON.stringify(r.json));
+
+      r = await call('GET', `/api/issues/${i1}`, { token: saraToken });
+      check('parent shows its subtasks and progress 0 of 2', r.status === 200 && r.json?.subtasks?.length === 2 && r.json?.progress?.total === 2 && r.json?.progress?.done === 0, JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${s1}/status`, { token: saraToken, body: { status: 'DONE' } });
+      check('the assignee completes a subtask', r.status === 200 && r.json?.status === 'DONE', JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i1}/status`, { token: saraToken, body: { status: 'DONE' } });
+      check('finishing a parent with an unfinished subtask warns (409), not blocks', r.status === 409 && r.json?.error?.code === 'UNFINISHED_SUBTASKS', JSON.stringify(r));
+
+      r = await call('PATCH', `/api/issues/${i1}/status`, { token: saraToken, body: { status: 'DONE', confirm: true } });
+      check('after confirming, the parent becomes Done', r.status === 200 && r.json?.status === 'DONE' && r.json?.progress?.done === 1, JSON.stringify(r.json));
+
+      // lists and filters
+      r = await call('GET', `${base}`, { token: saraToken });
+      check('the list hides subtasks by default', r.status === 200 && r.json?.pagination?.total === 2 && r.json?.data?.every((x) => x.parentKey === null), JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?includeSubtasks=true`, { token: saraToken });
+      check('includeSubtasks shows them with their parent key', r.status === 200 && r.json?.pagination?.total === 4 && r.json?.data?.some((x) => x.key === s1 && x.parentKey === i1), JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?assignee=me`, { token: saraToken });
+      check('filter assignee=me', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.key === i1, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?assignee=unassigned&status=IN_PROGRESS`, { token: saraToken });
+      check('filters combine with AND: unassigned and In Progress gives only the second issue', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.key === i2, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?assignee=me,unassigned`, { token: saraToken });
+      check('values inside one filter are an OR: mine or unassigned gives both', r.status === 200 && r.json?.data?.length === 2, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?status=IN_PROGRESS,DONE&sort=priority&order=asc`, { token: saraToken });
+      check('status OR inside one filter, priority ascending puts Low first', r.status === 200 && r.json?.data?.length === 2 && r.json?.data?.[0]?.priority === 'LOW', JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?search=${encodeURIComponent(i2.toLowerCase())}`, { token: saraToken });
+      check('search by key', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.key === i2, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?status=BOGUS`, { token: saraToken });
+      check('an invalid filter value is rejected (400)', r.status === 400, JSON.stringify(r));
+
+      // admin: read-only outside the project
+      r = await call('GET', `/api/issues/${i1}`, { token: adminToken });
+      check('an admin outside the project can read issues', r.status === 200 && r.json?.permissions?.canEdit === false, JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i1}`, { token: adminToken, body: { title: 'Admin edit' } });
+      check('an admin outside the project cannot edit issues (403)', r.status === 403, JSON.stringify(r));
+
+      // notifications (they arrive through RabbitMQ, so they appear a moment later)
+      const waitFor = async (fn, ms = 8000) => {
+        const end = Date.now() + ms;
+        for (;;) {
+          const v = await fn();
+          if (v) return v;
+          if (Date.now() > end) return null;
+          await new Promise((res) => setTimeout(res, 400));
+        }
+      };
+      const nHealth = await call('GET', '/health/services');
+      if (nHealth.json?.services?.notification?.status !== 'up') {
+        console.log('SKIP  notification checks (notification-service is not running)');
+      } else {
+        // Sara was added to the project and assigned two issues by Omar: 3 notifications expected.
+        const arrived = await waitFor(async () => {
+          const c = await call('GET', '/api/notifications/unread-count', { token: saraToken });
+          return c.json?.unreadCount >= 3 ? c : null;
+        });
+        if (!arrived) {
+          console.log('SKIP  notification checks (no events arrived: set the same RABBITMQ_URL in every service and start RabbitMQ)');
+        } else {
+          r = await call('GET', '/api/notifications', { token: saraToken });
+          const types = (r.json?.data || []).map((n) => n.type).sort().join(',');
+          check('Sara got: added to the project + two assignments', r.status === 200 && r.json?.unreadCount === 3 && types === 'ISSUE_ASSIGNED,ISSUE_ASSIGNED,MEMBER_ADDED', `${r.json?.unreadCount} ${types}`);
+          check('a notification carries ids for links (issueKey / projectId)', r.json?.data?.some((n) => n.type === 'ISSUE_ASSIGNED' && n.data?.issueKey === i1 && n.data?.projectId === projectId), JSON.stringify(r.json?.data?.[0]));
+          const saraFirst = r.json?.data?.[0]?.id;
+
+          const omarGot = await waitFor(async () => {
+            const o = await call('GET', '/api/notifications', { token: omarToken });
+            return o.json?.data?.some((n) => n.type === 'ISSUE_STATUS_CHANGED' && n.data?.issueKey === s1) ? o : null;
+          });
+          check('the reporter is told when someone else finishes a subtask (but the actor is not)', Boolean(omarGot) && omarGot.json.data.length === 1, JSON.stringify(omarGot?.json?.data));
+
+          r = await call('GET', '/api/notifications', { token: veraToken });
+          check('Vera got exactly her own "added to project" notification', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.type === 'MEMBER_ADDED', JSON.stringify(r.json));
+
+          r = await call('PATCH', `/api/notifications/${saraFirst}/read`, { token: veraToken });
+          check("nobody can read or mark another user's notification (404)", r.status === 404, JSON.stringify(r));
+
+          r = await call('GET', '/api/notifications', { token: undefined });
+          check('notifications need a token (401)', r.status === 401, JSON.stringify(r));
+
+          r = await call('PATCH', `/api/notifications/${saraFirst}/read`, { token: saraToken });
+          check('mark one as read: unread count drops to 2', r.status === 200 && r.json?.notification?.isRead === true && r.json?.unreadCount === 2, JSON.stringify(r.json));
+
+          r = await call('POST', '/api/notifications/read-all', { token: saraToken });
+          check('mark all as read: count 0', r.status === 200 && r.json?.unreadCount === 0 && r.json?.updated === 2, JSON.stringify(r.json));
+
+          r = await call('GET', '/api/notifications?unread=true', { token: saraToken });
+          check('unread filter is empty after read-all', r.status === 200 && r.json?.data?.length === 0 && r.json?.pagination?.total === 0, JSON.stringify(r.json));
+
+          r = await call('GET', '/api/notifications/unread-count', { token: saraToken });
+          check('bell count endpoint says 0', r.status === 200 && r.json?.unreadCount === 0, JSON.stringify(r.json));
+        }
+      }
+
+      // delete
+      r = await call('DELETE', `/api/issues/${i1}`, { token: saraToken });
+      check('a Developer cannot delete (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('DELETE', `/api/issues/${i1}`, { token: omarToken });
+      check('deleting a parent with subtasks asks for confirmation (409)', r.status === 409 && r.json?.error?.code === 'HAS_SUBTASKS', JSON.stringify(r));
+
+      r = await call('DELETE', `/api/issues/${i1}?confirm=true`, { token: omarToken });
+      check('after confirming, the parent is deleted (204)', r.status === 204, JSON.stringify(r));
+
+      r = await call('GET', `/api/issues/${s2}`, { token: omarToken });
+      check('its subtasks were deleted with it (404)', r.status === 404, JSON.stringify(r));
+
+      r = await call('POST', base, { token: omarToken, body: { title: 'After delete' } });
+      check('keys are never reused: the next key follows the last', r.status === 201 && r.json?.key === `${key}-5`, JSON.stringify(r.json));
+
+      r = await call('GET', `/api/issues/${key}-9999`, { token: omarToken });
+      check('an unknown issue key gives 404', r.status === 404, JSON.stringify(r));
+
+      await call('DELETE', `/api/admin/users/${veraId}`, { token: adminToken });
+    }
 
     r = await call('PATCH', `/api/projects/${projectId}/members/${omarId}`, { token: omarToken, body: { role: 'DEVELOPER' } });
     check('the last Manager cannot be demoted (400)', r.status === 400 && r.json?.error?.code === 'LAST_MANAGER', JSON.stringify(r));

@@ -1,0 +1,306 @@
+import { pool, query } from '../db/pool.js';
+import { buildListFilter, buildOrderBy } from '../domain/issueQuery.js';
+import {
+  assertCanBeParent,
+  assertStandaloneType,
+  assertTypeChangeAllowed,
+  defaultType,
+  formatKey,
+  progressOf,
+  subtaskType,
+  unfinishedCount,
+} from '../domain/issueRules.js';
+import {
+  accessOf,
+  canAssign,
+  canChangeStatus,
+  canCreateIssue,
+  canDeleteIssue,
+  canEditIssue,
+  canView,
+  permissionsFor,
+} from '../domain/permissions.js';
+import { publish } from '../events/publisher.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
+import { resolveUsers } from './identityClient.js';
+import { getIssueTypes, getMembership } from './projectClient.js';
+
+const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
+const issueNotFound = () => notFound('ISSUE_NOT_FOUND', 'Issue not found');
+
+// ------------------------------------------------------------------ access
+
+/** The caller's access to a project, or 404 when they may not even know it exists. */
+async function projectAccess(user, projectId) {
+  const membership = await getMembership(projectId, user.id);
+  const access = accessOf(user, membership);
+  if (!canView(access)) throw projectNotFound();
+  return { access, projectKey: membership.projectKey };
+}
+
+/** Loads an issue by key plus the caller's access to its project. Anyone who may not see it gets 404. */
+async function loadWithAccess(user, key) {
+  const { rows } = await query('SELECT * FROM issues WHERE key = $1', [key]);
+  const row = rows[0];
+  if (!row) throw issueNotFound();
+  try {
+    const { access } = await projectAccess(user, row.project_id);
+    return { row, access };
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'PROJECT_NOT_FOUND') throw issueNotFound();
+    throw err;
+  }
+}
+
+/** Only a Manager may set an assignee, and the assignee must be a project member (checked fresh). */
+async function resolveAssignee(access, projectId, assigneeId) {
+  if (assigneeId == null) return null;
+  if (!canAssign(access)) throw forbidden('FORBIDDEN', 'Only a project Manager can assign issues');
+  const m = await getMembership(projectId, assigneeId, { fresh: true });
+  if (!m.isMember) throw badRequest('ASSIGNEE_NOT_MEMBER', 'The assignee must be a member of the project');
+  return assigneeId;
+}
+
+// ------------------------------------------------------------------ mapping
+
+const typeOut = (t, id) => (t ? { id: t.id, name: t.name, icon: t.icon, color: t.color, category: t.category } : { id });
+
+function mapIssue(r, { users, types }, { description = false } = {}) {
+  const out = {
+    id: r.id,
+    key: r.key,
+    projectId: r.project_id,
+    title: r.title,
+    type: typeOut(types.find((t) => t.id === r.type_id), r.type_id),
+    priority: r.priority,
+    status: r.status,
+    assignee: r.assignee_id ? (users.get(r.assignee_id) ?? { id: r.assignee_id }) : null,
+    reporter: users.get(r.reporter_id) ?? { id: r.reporter_id },
+    parentKey: r.parent_key ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+  if (description) out.description = r.description;
+  if (r.subtask_total != null) out.subtasks = { total: r.subtask_total, done: r.subtask_done };
+  return out;
+}
+
+// ------------------------------------------------------------------ create
+
+async function insertIssue(client, f) {
+  // The counter row is locked until COMMIT, so concurrent creations queue up and numbers never repeat.
+  const { rows: c } = await client.query(
+    `INSERT INTO issue_counters (project_id, last_number) VALUES ($1, 1)
+     ON CONFLICT (project_id) DO UPDATE SET last_number = issue_counters.last_number + 1
+     RETURNING last_number`,
+    [f.projectId],
+  );
+  const number = c[0].last_number;
+  const { rows } = await client.query(
+    `INSERT INTO issues (project_id, project_key, number, key, type_id, title, description, priority, status,
+                         assignee_id, reporter_id, parent_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+    [
+      f.projectId, f.projectKey, number, formatKey(f.projectKey, number), f.typeId, f.title, f.description,
+      f.priority, f.status, f.assigneeId, f.reporterId, f.parentId ?? null,
+    ],
+  );
+  return rows[0];
+}
+
+async function inTransaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+const announceAssigned = (row, assigneeId, by, db) =>
+  assigneeId && assigneeId !== by
+    ? publish('issue.assigned', { issueKey: row.key, projectId: row.project_id, assigneeId, assignedBy: by }, db)
+    : undefined;
+
+export async function createIssue(user, projectId, body) {
+  const { access, projectKey } = await projectAccess(user, projectId);
+  if (!canCreateIssue(access)) throw forbidden('FORBIDDEN', 'Your role in this project does not allow creating issues');
+
+  const types = await getIssueTypes(projectId);
+  const type = body.typeId ? assertStandaloneType(types, body.typeId) : defaultType(types);
+  const assigneeId = await resolveAssignee(access, projectId, body.assigneeId);
+
+  const row = await inTransaction(async (client) => {
+    const created = await insertIssue(client, {
+      projectId, projectKey, typeId: type.id, title: body.title, description: body.description,
+      priority: body.priority, status: body.status, assigneeId, reporterId: user.id,
+    });
+    await announceAssigned(created, assigneeId, user.id, client);
+    return created;
+  });
+  return buildDetail(user, row, access);
+}
+
+export async function createSubtask(user, parentKey, body) {
+  const { row: parent, access } = await loadWithAccess(user, parentKey);
+  if (!canCreateIssue(access)) throw forbidden('FORBIDDEN', 'Your role in this project does not allow creating subtasks');
+
+  const types = await getIssueTypes(parent.project_id);
+  assertCanBeParent(parent, types);
+  const assigneeId = await resolveAssignee(access, parent.project_id, body.assigneeId);
+
+  const row = await inTransaction(async (client) => {
+    const created = await insertIssue(client, {
+      projectId: parent.project_id, projectKey: parent.project_key, typeId: subtaskType(types).id,
+      title: body.title, description: body.description, priority: body.priority, status: 'TODO',
+      assigneeId, reporterId: user.id, parentId: parent.id,
+    });
+    await announceAssigned(created, assigneeId, user.id, client);
+    return created;
+  });
+  return buildDetail(user, row, access);
+}
+
+// ------------------------------------------------------------------ read
+
+export async function listIssues(user, projectId, q) {
+  await projectAccess(user, projectId);
+  const { whereSql, params } = buildListFilter({
+    projectId,
+    userId: user.id,
+    filters: {
+      status: q.status, priority: q.priority, typeIds: q.typeId, assignee: q.assignee,
+      search: q.search, includeSubtasks: q.includeSubtasks,
+    },
+  });
+
+  const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
+  const { rows } = await query(
+    `SELECT i.*, p.key AS parent_key,
+            (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id) AS subtask_total,
+            (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status = 'DONE') AS subtask_done
+     FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
+     WHERE ${whereSql}
+     ORDER BY ${buildOrderBy(q.sort, q.order)}
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, q.pageSize, (q.page - 1) * q.pageSize],
+  );
+
+  const [types, users] = await Promise.all([
+    getIssueTypes(projectId),
+    resolveUsers(rows.flatMap((r) => [r.assignee_id, r.reporter_id])),
+  ]);
+  return {
+    data: rows.map((r) => mapIssue(r, { users, types })),
+    pagination: { page: q.page, pageSize: q.pageSize, total: c[0].total, totalPages: Math.ceil(c[0].total / q.pageSize) },
+  };
+}
+
+async function buildDetail(user, row, access) {
+  const [types, { rows: children }, parentRes] = await Promise.all([
+    getIssueTypes(row.project_id),
+    query('SELECT * FROM issues WHERE parent_id = $1 ORDER BY number', [row.id]),
+    row.parent_id ? query('SELECT key, title, status FROM issues WHERE id = $1', [row.parent_id]) : { rows: [] },
+  ]);
+  const users = await resolveUsers([row.assignee_id, row.reporter_id, ...children.map((c) => c.assignee_id)]);
+  const ctx = { users, types };
+  const parent = parentRes.rows[0];
+
+  return {
+    ...mapIssue({ ...row, parent_key: parent?.key }, ctx, { description: true }),
+    parent: parent ? { key: parent.key, title: parent.title, status: parent.status } : null,
+    subtasks: children.map((c) => mapIssue(c, ctx)),
+    progress: progressOf(children),
+    permissions: permissionsFor(access, row, user.id),
+  };
+}
+
+export async function getIssue(user, key) {
+  const { row, access } = await loadWithAccess(user, key);
+  return buildDetail(user, row, access);
+}
+
+// ------------------------------------------------------------------ update
+
+export async function updateIssue(user, key, body) {
+  const { row, access } = await loadWithAccess(user, key);
+  if (!canEditIssue(access)) throw forbidden('FORBIDDEN', 'Only a project Manager can edit issues');
+
+  const sets = [];
+  const params = [];
+  const set = (column, value) => {
+    params.push(value);
+    sets.push(`${column} = $${params.length}`);
+  };
+
+  if (body.title !== undefined) set('title', body.title);
+  if (body.description !== undefined) set('description', body.description);
+  if (body.priority !== undefined) set('priority', body.priority);
+  if (body.typeId !== undefined) {
+    assertTypeChangeAllowed(row);
+    assertStandaloneType(await getIssueTypes(row.project_id), body.typeId);
+    set('type_id', body.typeId);
+  }
+  let newAssignee;
+  if (body.assigneeId !== undefined) {
+    newAssignee = await resolveAssignee(access, row.project_id, body.assigneeId);
+    set('assignee_id', newAssignee);
+  }
+
+  params.push(row.id);
+  const updated = await inTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE issues SET ${sets.join(', ')}, updated_at = now() WHERE id = $${params.length} RETURNING *`,
+      params,
+    );
+    if (newAssignee && newAssignee !== row.assignee_id) await announceAssigned(rows[0], newAssignee, user.id, client);
+    return rows[0];
+  });
+  return buildDetail(user, updated, access);
+}
+
+export async function changeStatus(user, key, { status, confirm }) {
+  const { row, access } = await loadWithAccess(user, key);
+  if (!canChangeStatus(access, row, user.id)) {
+    throw forbidden('FORBIDDEN', 'Only a Manager, or the Developer the issue is assigned to, can change its status');
+  }
+  if (row.status === status) return buildDetail(user, row, access);
+
+  if (status === 'DONE' && !confirm) {
+    const { rows: children } = await query('SELECT status FROM issues WHERE parent_id = $1', [row.id]);
+    const unfinished = unfinishedCount(children);
+    if (unfinished > 0) {
+      // A warning, not a block: the client repeats the request with { confirm: true }.
+      throw conflict('UNFINISHED_SUBTASKS', `${unfinished} subtask(s) are not done yet`, { unfinished });
+    }
+  }
+
+  const updated = await inTransaction(async (client) => {
+    const { rows } = await client.query('UPDATE issues SET status = $1, updated_at = now() WHERE id = $2 RETURNING *', [status, row.id]);
+    await publish('issue.status_changed', {
+      issueKey: row.key, projectId: row.project_id, from: row.status, to: status, changedBy: user.id,
+      reporterId: row.reporter_id, assigneeId: row.assignee_id,
+    }, client);
+    return rows[0];
+  });
+  return buildDetail(user, updated, access);
+}
+
+// ------------------------------------------------------------------ delete
+
+export async function deleteIssue(user, key, { confirm }) {
+  const { row, access } = await loadWithAccess(user, key);
+  if (!canDeleteIssue(access)) throw forbidden('FORBIDDEN', 'Only a project Manager can delete issues');
+
+  const { rows } = await query('SELECT COUNT(*)::int AS n FROM issues WHERE parent_id = $1', [row.id]);
+  if (rows[0].n > 0 && !confirm) {
+    throw conflict('HAS_SUBTASKS', `This issue has ${rows[0].n} subtask(s); deleting it deletes them too`, { subtasks: rows[0].n });
+  }
+  await query('DELETE FROM issues WHERE id = $1', [row.id]); // subtasks cascade
+}

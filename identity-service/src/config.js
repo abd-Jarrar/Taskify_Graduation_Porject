@@ -22,6 +22,8 @@ const schema = z.object({
   CORS_ORIGIN: z.string().default('*'),
   UPLOAD_DIR: z.string().default('uploads'),
   AUTO_MIGRATE: bool,
+  // Optional. Without it events are only logged (no broker needed for local development).
+  RABBITMQ_URL: z.string().regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://').or(z.literal('')).optional().transform((v) => v || undefined),
   ADMIN_NAME: z.string().default('System Admin'),
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD: z.string().min(8).optional(),
