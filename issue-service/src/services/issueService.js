@@ -39,7 +39,7 @@ async function projectAccess(user, projectId) {
 }
 
 /** Loads an issue by key plus the caller's access to its project. Anyone who may not see it gets 404. */
-async function loadWithAccess(user, key) {
+export async function loadWithAccess(user, key) {
   const { rows } = await query('SELECT * FROM issues WHERE key = $1', [key]);
   const row = rows[0];
   if (!row) throw issueNotFound();
@@ -246,10 +246,11 @@ export async function getBoard(user, projectId, q) {
 }
 
 async function buildDetail(user, row, access) {
-  const [types, { rows: children }, parentRes] = await Promise.all([
+  const [types, { rows: children }, parentRes, commentRes] = await Promise.all([
     getIssueTypes(row.project_id),
     query('SELECT * FROM issues WHERE parent_id = $1 ORDER BY number', [row.id]),
     row.parent_id ? query('SELECT key, title, status FROM issues WHERE id = $1', [row.parent_id]) : { rows: [] },
+    query('SELECT COUNT(*)::int AS n FROM comments WHERE issue_id = $1', [row.id]),
   ]);
   const users = await resolveUsers([row.assignee_id, row.reporter_id, ...children.map((c) => c.assignee_id)]);
   const ctx = { users, types };
@@ -260,6 +261,7 @@ async function buildDetail(user, row, access) {
     parent: parent ? { key: parent.key, title: parent.title, status: parent.status } : null,
     subtasks: children.map((c) => mapIssue(c, ctx)),
     progress: progressOf(children),
+    commentCount: commentRes.rows[0].n,
     permissions: permissionsFor(access, row, user.id),
   };
 }

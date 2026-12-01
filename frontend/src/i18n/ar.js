@@ -210,4 +210,22 @@ export default {
   'err.INVALID_REFRESH_TOKEN': 'انتهت جلستك. سجّل الدخول من جديد.',
   'err.TOKEN_EXPIRED': 'انتهت جلستك. سجّل الدخول من جديد.',
   'err.INVALID_TOKEN': 'جلستك غير صالحة. سجّل الدخول من جديد.',
+
+  // comments and @mentions
+  "comment.title": "التعليقات",
+  "comment.empty": "لا توجد تعليقات بعد.",
+  "comment.add": "تعليق",
+  "comment.placeholder": "اكتب تعليقًا… اكتب @ للإشارة إلى شخص",
+  "comment.hint": "Ctrl+Enter للإرسال",
+  "comment.edited": "معدّل",
+  "comment.loadMore": "عرض المزيد من التعليقات",
+  "comment.unknownUser": "مستخدم غير معروف",
+  "comment.viewerNote": "المشاهد يستطيع قراءة التعليقات لكن لا يستطيع كتابتها.",
+  "comment.deleteTitle": "حذف التعليق",
+  "comment.deleteMessage": "سيُحذف هذا التعليق للجميع.",
+  "notif.COMMENT_ADDED": "تعليق جديد على {key}",
+  "notif.COMMENT_MENTION": "تمت الإشارة إليك في تعليق على {key}",
+  "err.TOO_MANY_MENTIONS": "يمكن الإشارة إلى 10 أشخاص كحد أقصى في التعليق الواحد.",
+  "err.MENTION_NOT_MEMBER": "يمكنك الإشارة إلى أعضاء هذا المشروع فقط.",
+  "err.COMMENT_NOT_FOUND": "هذا التعليق لم يعد موجودًا.",
 };

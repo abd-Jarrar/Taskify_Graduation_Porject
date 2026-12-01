@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import * as comments from '../services/commentService.js';
 import * as issues from '../services/issueService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   boardQuerySchema,
   changeStatusSchema,
+  commentBodySchema,
+  commentParamSchema,
   createIssueSchema,
   createSubtaskSchema,
   deleteQuerySchema,
   keyParamSchema,
+  listCommentsQuerySchema,
   listIssuesQuerySchema,
   projectParamSchema,
   updateIssueSchema,
@@ -77,4 +81,33 @@ issueRoutes.post(
   asyncHandler(async (req, res) =>
     res.status(201).json(await issues.createSubtask(req.user, req.params.key, req.body)),
   ),
+);
+
+issueRoutes.get(
+  '/:key/comments',
+  validate({ params: keyParamSchema, query: listCommentsQuerySchema }),
+  asyncHandler(async (req, res) => res.json(await comments.listComments(req.user, req.params.key, req.query))),
+);
+
+issueRoutes.post(
+  '/:key/comments',
+  validate({ params: keyParamSchema, body: commentBodySchema }),
+  asyncHandler(async (req, res) => res.status(201).json(await comments.createComment(req.user, req.params.key, req.body))),
+);
+
+issueRoutes.patch(
+  '/:key/comments/:commentId',
+  validate({ params: commentParamSchema, body: commentBodySchema }),
+  asyncHandler(async (req, res) =>
+    res.json(await comments.updateComment(req.user, req.params.key, req.params.commentId, req.body)),
+  ),
+);
+
+issueRoutes.delete(
+  '/:key/comments/:commentId',
+  validate({ params: commentParamSchema }),
+  asyncHandler(async (req, res) => {
+    await comments.deleteComment(req.user, req.params.key, req.params.commentId);
+    res.status(204).end();
+  }),
 );

@@ -42,3 +42,24 @@ test('issue.status_changed notifies reporter and assignee except the person who 
 test('unknown events create nothing', () => {
   assert.deepEqual(notificationsFor('something.else', {}), []);
 });
+
+test('comment.created: mentioned people get COMMENT_MENTION, reporter/assignee get COMMENT_ADDED, author gets nothing', () => {
+  const out = notificationsFor('comment.created', {
+    issueKey: 'WEB-1', projectId: 'p', commentId: 'c', authorId: 'author',
+    reporterId: 'reporter', assigneeId: 'dev', mentionedIds: ['dev', 'author', 'other'],
+  });
+  const byUser = Object.fromEntries(out.map((n) => [n.userId, n.type]));
+  assert.deepEqual(byUser, { dev: 'COMMENT_MENTION', other: 'COMMENT_MENTION', reporter: 'COMMENT_ADDED' });
+});
+
+test('comment.created: nobody is notified of their own comment and nobody twice', () => {
+  const out = notificationsFor('comment.created', {
+    issueKey: 'WEB-1', authorId: 'a', reporterId: 'a', assigneeId: 'a', mentionedIds: [],
+  });
+  assert.deepEqual(out, []);
+});
+
+test('comment.mention_added notifies only the newly mentioned', () => {
+  const out = notificationsFor('comment.mention_added', { issueKey: 'WEB-1', authorId: 'a', mentionedIds: ['b', 'a'] });
+  assert.deepEqual(out.map((n) => [n.userId, n.type]), [['b', 'COMMENT_MENTION']]);
+});

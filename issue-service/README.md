@@ -81,3 +81,17 @@ tests/         unit tests (node:test)
 `{ total, issues[] }` with at most 50 cards (`total` is the real count). Filters: `priority`, `typeId`, `assignee` (`me`, `unassigned`, ids),
 `search`, `includeSubtasks`. Order inside a column: High first, then most recently updated (Done: latest first). There is no manual card
 order yet. Moving a card is the normal `PATCH /issues/:key/status`, so the same rules and the "unfinished subtasks" confirmation apply.
+
+## Comments and @mentions
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/issues/:key/comments?page&pageSize` | any project member (oldest first) |
+| POST | `/issues/:key/comments` `{ body }` | Manager, Developer |
+| PATCH | `/issues/:key/comments/:commentId` `{ body }` | the author only |
+| DELETE | `/issues/:key/comments/:commentId` | the author, or a Manager |
+
+- A mention is stored in the body as `@[<user id>]`; the response returns `mentions: [{id, name}]` so a rename never breaks it.
+- Mentioned people must be members of the project (checked fresh, max 10), otherwise `400 MENTION_NOT_MEMBER`.
+- Events (outbox, same transaction): `comment.created` and, when an edit adds new people, `comment.mention_added`.
+- Migration `003_comments.sql` runs on start. Comments are deleted with their issue.

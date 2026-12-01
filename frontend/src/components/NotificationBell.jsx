@@ -20,6 +20,10 @@ export function notificationText(n, t) {
         from: d.from ? t(`status.${d.from}`) : '',
         to: d.to ? t(`status.${d.to}`) : '',
       });
+    case 'COMMENT_ADDED':
+      return t('notif.COMMENT_ADDED', { key: d.issueKey || '' });
+    case 'COMMENT_MENTION':
+      return t('notif.COMMENT_MENTION', { key: d.issueKey || '' });
     default:
       return n.message;
   }

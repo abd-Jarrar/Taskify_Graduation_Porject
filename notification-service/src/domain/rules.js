@@ -43,9 +43,36 @@ export function notificationsFor(event, p) {
         data: { projectId: p.projectId, issueKey: p.issueKey, from: p.from, to: p.to },
       }));
     }
+    case 'comment.created': {
+      const mentioned = [...new Set(p.mentionedIds ?? [])].filter((id) => id && id !== p.authorId);
+      const out = mentioned.map((userId) => mention(userId, p));
+      // The reporter and the assignee hear about every comment, unless they wrote it or were already mentioned.
+      const watchers = [...new Set([p.reporterId, p.assigneeId])]
+        .filter((id) => id && id !== p.authorId && !mentioned.includes(id));
+      for (const userId of watchers) {
+        out.push({
+          userId,
+          type: 'COMMENT_ADDED',
+          projectId: p.projectId ?? null,
+          message: `New comment on ${p.issueKey}`,
+          data: { projectId: p.projectId, issueKey: p.issueKey, commentId: p.commentId },
+        });
+      }
+      return out;
+    }
+    case 'comment.mention_added':
+      return [...new Set(p.mentionedIds ?? [])].filter((id) => id && id !== p.authorId).map((userId) => mention(userId, p));
     default:
       return [];
   }
 }
 
-export const HANDLED_EVENTS = ['member.added', 'issue.assigned', 'issue.status_changed', 'project.deleted', 'user.deleted'];
+const mention = (userId, p) => ({
+  userId,
+  type: 'COMMENT_MENTION',
+  projectId: p.projectId ?? null,
+  message: `You were mentioned in a comment on ${p.issueKey}`,
+  data: { projectId: p.projectId, issueKey: p.issueKey, commentId: p.commentId },
+});
+
+export const HANDLED_EVENTS = ['member.added', 'issue.assigned', 'issue.status_changed', 'comment.created', 'comment.mention_added', 'project.deleted', 'user.deleted'];

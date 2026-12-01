@@ -210,4 +210,22 @@ export default {
   'err.INVALID_REFRESH_TOKEN': 'Your session expired. Please log in again.',
   'err.TOKEN_EXPIRED': 'Your session expired. Please log in again.',
   'err.INVALID_TOKEN': 'Your session is not valid. Please log in again.',
+
+  // comments and @mentions
+  "comment.title": "Comments",
+  "comment.empty": "No comments yet.",
+  "comment.add": "Comment",
+  "comment.placeholder": "Write a comment… type @ to mention someone",
+  "comment.hint": "Ctrl+Enter to send",
+  "comment.edited": "edited",
+  "comment.loadMore": "Load more comments",
+  "comment.unknownUser": "Unknown user",
+  "comment.viewerNote": "Viewers can read comments but cannot write them.",
+  "comment.deleteTitle": "Delete comment",
+  "comment.deleteMessage": "This comment will be deleted for everyone.",
+  "notif.COMMENT_ADDED": "New comment on {key}",
+  "notif.COMMENT_MENTION": "You were mentioned in a comment on {key}",
+  "err.TOO_MANY_MENTIONS": "A comment can mention at most 10 people.",
+  "err.MENTION_NOT_MEMBER": "You can only mention members of this project.",
+  "err.COMMENT_NOT_FOUND": "This comment no longer exists.",
 };

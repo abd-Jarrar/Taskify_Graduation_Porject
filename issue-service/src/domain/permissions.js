@@ -6,6 +6,9 @@
  *   create issue/subtask: Manager, Developer
  *   edit / assign / delete : Manager
  *   change status       : Manager (any issue) or Developer (only issues assigned to them)
+ *   comment             : Manager, Developer (Viewers and non-member admins only read)
+ *   edit a comment      : its author, while still allowed to comment
+ *   delete a comment    : its author (while allowed to comment) or any Manager
  *   Viewers can only read.
  *
  * A caller who may not see the project gets 404, never 403, so its existence is not revealed.
@@ -33,4 +36,16 @@ export const permissionsFor = (a, issue, userId) => ({
   canDelete: canDeleteIssue(a),
   canChangeStatus: canChangeStatus(a, issue, userId),
   canCreateSubtask: canCreateIssue(a) && issue.parent_id == null,
+  canComment: canComment(a),
+});
+
+export function canComment(a) {
+  return a.role === 'MANAGER' || a.role === 'DEVELOPER';
+}
+export const canEditComment = (a, comment, userId) => canComment(a) && comment.author_id === userId;
+export const canDeleteComment = (a, comment, userId) => a.role === 'MANAGER' || canEditComment(a, comment, userId);
+
+export const commentPermissions = (a, comment, userId) => ({
+  canEdit: canEditComment(a, comment, userId),
+  canDelete: canDeleteComment(a, comment, userId),
 });

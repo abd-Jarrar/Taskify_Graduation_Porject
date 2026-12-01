@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '../../api/client.js';
 import { useI18n } from '../../i18n/index.jsx';
+import CommentsSection from './CommentsSection.jsx';
 import { ConfirmDialog, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
 
 const STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
@@ -169,6 +170,8 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
           )}
         </section>
       )}
+
+      <CommentsSection issueKey={issue.key} members={members} canComment={perms.canComment} />
 
       {confirm?.kind === 'status' && (
         <ConfirmDialog

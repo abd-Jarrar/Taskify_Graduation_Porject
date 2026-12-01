@@ -42,3 +42,7 @@ Internal (service key only, never through the gateway): `GET /internal/stats`, `
 - Delivery is at least once; the event id is stored with the notifications in one transaction, so a repeat creates nothing.
 - A failing message is retried once, then goes to the queue `notification-service.events.dead`.
 - Notifications older than `RETENTION_DAYS` (default 90) are deleted hourly.
+
+## Comment notifications
+
+`comment.created` and `comment.mention_added` produce `COMMENT_MENTION` (mentioned people) and `COMMENT_ADDED` (the issue's reporter and assignee, unless they wrote the comment or were already mentioned). Nobody is notified about their own comment. Migration `002_comment_types.sql` widens the `type` check.

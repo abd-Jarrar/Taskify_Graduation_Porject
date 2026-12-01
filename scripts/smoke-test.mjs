@@ -388,6 +388,73 @@ try {
         }
       }
 
+      // comments and @mentions
+      const cpath = `/api/issues/${i1}/comments`;
+      r = await call('POST', cpath, { token: veraToken, body: { body: 'viewer comment' } });
+      check('a Viewer cannot comment (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('POST', cpath, { token: omarToken, body: { body: '   ' } });
+      check('an empty comment is rejected (400)', r.status === 400, JSON.stringify(r));
+
+      r = await call('POST', cpath, { token: omarToken, body: { body: `Please look at this @[${veraId}]` } });
+      check('a Viewer can be mentioned (members only matter)', r.status === 201 && r.json?.mentions?.[0]?.id === veraId, JSON.stringify(r.json));
+      const viewerMentionId = r.json?.id;
+
+      r = await call('POST', cpath, { token: omarToken, body: { body: `Outsider @[${adminId}]` } });
+      check('mentioning a non-member is rejected (400)', r.status === 400 && r.json?.error?.code === 'MENTION_NOT_MEMBER', JSON.stringify(r));
+
+      r = await call('POST', cpath, { token: omarToken, body: { body: `Sara, can you take this? @[${saraId}]` } });
+      check('a Manager comments with a mention (201)', r.status === 201 && r.json?.author?.id === omarId && r.json?.mentions?.[0]?.id === saraId && r.json?.permissions?.canEdit === true, JSON.stringify(r.json));
+      const omarCommentId = r.json?.id;
+
+      r = await call('POST', cpath, { token: saraToken, body: { body: 'On it.' } });
+      check('a Developer comments (201)', r.status === 201, JSON.stringify(r));
+      const saraCommentId = r.json?.id;
+
+      r = await call('GET', cpath, { token: veraToken });
+      check('a Viewer reads the comments, oldest first, without edit rights', r.status === 200 && r.json?.pagination?.total === 3 && r.json?.data?.[2]?.id === saraCommentId && r.json?.data?.every((c) => !c.permissions.canEdit && !c.permissions.canDelete), JSON.stringify(r.json?.pagination));
+
+      r = await call('GET', `/api/issues/${i1}`, { token: omarToken });
+      check('issue detail shows the comment count', r.status === 200 && r.json?.commentCount === 3, JSON.stringify({ n: r.json?.commentCount }));
+
+      r = await call('PATCH', `${cpath}/${omarCommentId}`, { token: saraToken, body: { body: 'hijack' } });
+      check("nobody edits someone else's comment (403)", r.status === 403, JSON.stringify(r));
+
+      r = await call('PATCH', `${cpath}/${omarCommentId}`, { token: omarToken, body: { body: `Sara, can you take this? @[${saraId}] thanks` } });
+      check('the author edits: marked as edited', r.status === 200 && r.json?.edited === true, JSON.stringify(r.json));
+
+      r = await call('DELETE', `${cpath}/${saraCommentId}`, { token: veraToken });
+      check('a Viewer cannot delete (403)', r.status === 403, JSON.stringify(r));
+
+      r = await call('DELETE', `${cpath}/${saraCommentId}`, { token: omarToken });
+      check("a Manager deletes someone else's comment (204)", r.status === 204, JSON.stringify(r));
+
+      r = await call('DELETE', `${cpath}/${viewerMentionId}`, { token: omarToken });
+      check('the author deletes their own comment (204)', r.status === 204, JSON.stringify(r));
+
+      r = await call('DELETE', `${cpath}/${viewerMentionId}`, { token: omarToken });
+      check('deleting it again gives 404', r.status === 404 && r.json?.error?.code === 'COMMENT_NOT_FOUND', JSON.stringify(r));
+
+      if (nHealth.json?.services?.notification?.status === 'up') {
+        const any = await call('GET', '/api/notifications', { token: saraToken });
+        if ((any.json?.pagination?.total ?? 0) > 0) {
+          const got = await waitFor(async () => {
+            const n = await call('GET', '/api/notifications?unread=true', { token: saraToken });
+            return n.json?.data?.some((x) => x.type === 'COMMENT_MENTION' && x.data?.issueKey === i1) ? n : null;
+          });
+          check('Sara got a "you were mentioned" notification (once, even after the edit)', Boolean(got) && got.json.data.filter((x) => x.type === 'COMMENT_MENTION').length === 1, JSON.stringify(got?.json?.data));
+          // Sara is both reporter and assignee of this issue, so a plain comment by Omar (no mention) reaches her as COMMENT_ADDED.
+          r = await call('POST', cpath, { token: omarToken, body: { body: 'A plain comment, no mention' } });
+          const plain = await waitFor(async () => {
+            const n = await call('GET', '/api/notifications?unread=true', { token: saraToken });
+            return n.json?.data?.some((x) => x.type === 'COMMENT_ADDED' && x.data?.issueKey === i1) ? n : null;
+          });
+          check('the reporter/assignee hears about a plain comment (once, as COMMENT_ADDED)', r.status === 201 && Boolean(plain) && plain.json.data.filter((x) => x.type === 'COMMENT_ADDED').length === 1, JSON.stringify(plain?.json?.data));
+          const own = await call('GET', '/api/notifications', { token: omarToken });
+          check('the author gets no notification about their own comments', own.status === 200 && !own.json?.data?.some((x) => x.type.startsWith('COMMENT_')), JSON.stringify(own.json?.data));
+        }
+      }
+
       // delete
       r = await call('DELETE', `/api/issues/${i1}`, { token: saraToken });
       check('a Developer cannot delete (403)', r.status === 403, JSON.stringify(r));
