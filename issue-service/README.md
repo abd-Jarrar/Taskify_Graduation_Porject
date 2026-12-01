@@ -31,7 +31,7 @@ Anyone who may not see a project or issue gets **404**, never 403.
 | DELETE | `/issues/:key?confirm=true` | Manager | A parent with subtasks answers **409 `HAS_SUBTASKS`** until `confirm=true`; the subtasks are deleted with it |
 | POST | `/issues/:key/subtasks` | Manager, Developer | `{ title, description?, priority?, assigneeId? }`. Type is the project's Subtask type; status To Do |
 
-**List filters** (`GET /projects/:projectId/issues`): `status`, `priority`, `typeId` (comma-separated, e.g. `status=TODO,DONE`),
+**List filters** (`GET /projects/:projectId/issues`, `GET /projects/:projectId/issues/board`): `status`, `priority`, `typeId` (comma-separated, e.g. `status=TODO,DONE`),
 `assignee` (user ids and/or `me` and `unassigned`, comma-separated), `search` (title or key), `includeSubtasks=true`
 (subtasks are hidden by default: they are not board cards), `sort` (`created`, `updated`, `priority`, `status`, `key`), `order`
 (`asc`/`desc`; for priority, `desc` = High first), `page`, `pageSize` (default 25, max 50).
@@ -75,3 +75,9 @@ src/
   events/      publisher.js (outgoing), handlers.js (incoming)
 tests/         unit tests (node:test)
 ```
+
+## Board
+`GET /projects/:projectId/issues/board` (any member or admin) returns `{ columns: { TODO, IN_PROGRESS, DONE }, limit }`, each column
+`{ total, issues[] }` with at most 50 cards (`total` is the real count). Filters: `priority`, `typeId`, `assignee` (`me`, `unassigned`, ids),
+`search`, `includeSubtasks`. Order inside a column: High first, then most recently updated (Done: latest first). There is no manual card
+order yet. Moving a card is the normal `PATCH /issues/:key/status`, so the same rules and the "unfinished subtasks" confirmation apply.

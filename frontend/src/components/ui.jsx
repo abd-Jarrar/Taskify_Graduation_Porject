@@ -1,5 +1,16 @@
 import { useEffect } from 'react';
 import { useI18n } from '../i18n/index.jsx';
+import Icon from './Icon.jsx';
+
+export function EmptyState({ icon = 'inbox', title, children }) {
+  return (
+    <div className="empty">
+      <span className="empty-icon"><Icon name={icon} size={26} /></span>
+      <strong>{title}</strong>
+      {children && <p>{children}</p>}
+    </div>
+  );
+}
 
 export function Spinner() {
   const { t } = useI18n();
@@ -39,7 +50,7 @@ export function Modal({ title, onClose, children, wide = false }) {
       <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('common.close')}>×</button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -73,12 +84,24 @@ export function Field({ label, hint, children }) {
   );
 }
 
+const PALETTE = [
+  ['#e0e7ff', '#3730a3'], ['#dbeafe', '#1e40af'], ['#d1fae5', '#065f46'], ['#fef3c7', '#92400e'],
+  ['#fce7f3', '#9d174d'], ['#ede9fe', '#5b21b6'], ['#ffedd5', '#9a3412'], ['#cffafe', '#155e75'],
+];
+/** The same text always gets the same colour pair (avatars, project tiles). */
+export function colorFor(text) {
+  let h = 0;
+  for (const ch of String(text || '?')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+
 export function Avatar({ user, size = 28 }) {
   const name = user?.name || '?';
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
   const style = { width: size, height: size, fontSize: size * 0.4 };
   if (user?.avatarUrl) return <img className="avatar" style={style} src={user.avatarUrl} alt="" />;
-  return <span className="avatar avatar-initials" style={style} aria-hidden="true">{initials}</span>;
+  const [bg, fg] = colorFor(user?.id || name);
+  return <span className="avatar avatar-initials" style={{ ...style, background: bg, color: fg }} aria-hidden="true">{initials}</span>;
 }
 
 export function UserChip({ user }) {
@@ -113,9 +136,20 @@ export function StatusBadge({ status }) {
   const { t } = useI18n();
   return <span className={`badge badge-${STATUS_CLASS[status] || 'gray'}`}>{t(`status.${status}`)}</span>;
 }
+const PRIORITY_ICON = { HIGH: 'up', MEDIUM: 'minus', LOW: 'down' };
 export function PriorityBadge({ priority }) {
   const { t } = useI18n();
-  return <span className={`badge badge-${PRIORITY_CLASS[priority] || 'gray'}`}>{t(`priority.${priority}`)}</span>;
+  return (
+    <span className={`badge badge-${PRIORITY_CLASS[priority] || 'gray'}`}>
+      <Icon name={PRIORITY_ICON[priority] || 'minus'} size={12} />{t(`priority.${priority}`)}
+    </span>
+  );
+}
+
+/** Only the arrow, for tight places such as board cards. */
+export function PriorityIcon({ priority }) {
+  const { t } = useI18n();
+  return <span className={`prio-icon prio-${PRIORITY_CLASS[priority] || 'gray'}`} title={t(`priority.${priority}`)}><Icon name={PRIORITY_ICON[priority] || 'minus'} size={14} /></span>;
 }
 export function RoleBadge({ role }) {
   const { t } = useI18n();

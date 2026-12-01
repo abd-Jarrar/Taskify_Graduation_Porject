@@ -157,6 +157,29 @@ export default {
   'admin.deleteUser': 'Delete user',
   'admin.deleteUserConfirm': 'Permanently delete {name}? This cannot be undone.',
 
+  'auth.welcomeBack': 'Welcome back',
+  'auth.loginSub': 'Log in to continue to your projects.',
+  'auth.registerSub': 'Create your account to start managing work with your team.',
+  'auth.tagline': 'Plan, track and ship work together',
+  'auth.taglineSub': 'A simple workspace for teams: projects, issues and a board that shows where everything stands.',
+  'auth.feat1': 'A board and lists that keep everyone on the same page',
+  'auth.feat2': 'Roles per project: Manager, Developer, Viewer',
+  'auth.feat3': 'Instant notifications when work is assigned or moves',
+
+  'projects.subtitle': 'Everything your team is working on.',
+  'projects.noMatch': 'No projects match your search.',
+  'projects.noDescription': 'No description.',
+
+  'tabs.board': 'Board',
+
+  'board.anyPriority': 'Any priority',
+  'board.noMatch': 'No cards match.',
+  'board.emptyColumn': 'Nothing here yet.',
+  'board.moveTo': 'Move to…',
+  'board.more': '+ {n} more not shown. Use the filters or the Issues tab to see all.',
+  'board.viewerHint': 'Viewers can read the board but cannot move cards.',
+  'board.developerHint': 'You can move the cards assigned to you. Drag a card to another column.',
+
   'err.UNKNOWN': 'Something went wrong.',
   'err.NETWORK_ERROR': 'Cannot reach the server. Check your connection and that the backend is running.',
   'err.INVALID_CREDENTIALS': 'Wrong email or password.',

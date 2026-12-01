@@ -72,6 +72,15 @@ export const listIssuesQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 
+// The board shows every status as a column, so it takes the list filters except status and paging.
+export const boardQuerySchema = listIssuesQuerySchema.pick({
+  priority: true,
+  typeId: true,
+  assignee: true,
+  search: true,
+  includeSubtasks: true,
+});
+
 export const internalMemberParamSchema = z.object({ id: uuid, userId: uuid });
 
 export const internalEventSchema = z.object({

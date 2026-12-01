@@ -4,6 +4,7 @@ import { validate } from '../middleware/validate.js';
 import * as issues from '../services/issueService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
+  boardQuerySchema,
   changeStatusSchema,
   createIssueSchema,
   createSubtaskSchema,
@@ -30,6 +31,13 @@ projectIssues.get(
   '/',
   validate({ params: projectParamSchema, query: listIssuesQuerySchema }),
   asyncHandler(async (req, res) => res.json(await issues.listIssues(req.user, req.params.projectId, req.query))),
+);
+
+// The Kanban board. Lives under /issues/board so the gateway's existing "project issues" rule covers it.
+projectIssues.get(
+  '/board',
+  validate({ params: projectParamSchema, query: boardQuerySchema }),
+  asyncHandler(async (req, res) => res.json(await issues.getBoard(req.user, req.params.projectId, req.query))),
 );
 
 // Mounted at /issues

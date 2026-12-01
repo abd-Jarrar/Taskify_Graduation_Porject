@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { get, post } from '../api/client.js';
 import { useLoad, useDebounced } from '../api/hooks.js';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner } from '../components/ui.jsx';
+import Icon from '../components/Icon.jsx';
+import { colorFor, EmptyState, ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
 function CreateProjectModal({ onClose }) {
@@ -78,11 +79,17 @@ export default function ProjectsPage() {
   return (
     <div>
       <div className="page-head">
-        <h1>{t('projects.title')}</h1>
-        <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>{t('projects.create')}</button>
+        <div>
+          <h1>{t('projects.title')}</h1>
+          <p className="muted">{t('projects.subtitle')}</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('projects.create')}</button>
       </div>
       <div className="toolbar">
-        <input className="search" type="search" placeholder={t('common.search')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <div className="search-box">
+          <Icon name="search" size={16} />
+          <input type="search" placeholder={t('common.search')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </div>
         {isAdmin && (
           <select value={scope} onChange={(e) => { setScope(e.target.value); setPage(1); }}>
             <option value="mine">{t('projects.scopeMine')}</option>
@@ -92,19 +99,26 @@ export default function ProjectsPage() {
       </div>
       <ErrorBox error={error} onRetry={reload} />
       {loading && !data && <Spinner />}
-      {data && data.data.length === 0 && <div className="empty">{t('projects.empty')}</div>}
+      {data && data.data.length === 0 && (
+        <EmptyState icon="folder" title={q ? t('projects.noMatch') : t('projects.empty')}>
+          {!q && <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('projects.create')}</button>}
+        </EmptyState>
+      )}
       <div className="grid">
-        {data?.data.map((p) => (
-          <Link key={p.id} to={`/projects/${p.id}`} className="card project-card">
-            <div className="project-card-head">
-              <span className="key-tag" dir="ltr">{p.key}</span>
-              <RoleBadge role={p.myRole} />
-            </div>
-            <h3>{p.name}</h3>
-            <p className="muted clamp">{p.description || '—'}</p>
-            <small className="muted">{t('projects.members', { n: p.memberCount })}</small>
-          </Link>
-        ))}
+        {data?.data.map((p) => {
+          const [bg, fg] = colorFor(p.key);
+          return (
+            <Link key={p.id} to={`/projects/${p.id}`} className="card project-card">
+              <div className="project-card-head">
+                <span className="project-tile" style={{ background: bg, color: fg }} dir="ltr">{p.key.slice(0, 3)}</span>
+                <RoleBadge role={p.myRole} />
+              </div>
+              <h3>{p.name}</h3>
+              <p className="muted clamp">{p.description || t('projects.noDescription')}</p>
+              <div className="project-card-foot"><Icon name="users" size={14} />{t('projects.members', { n: p.memberCount })}<span className="key-tag" dir="ltr">{p.key}</span></div>
+            </Link>
+          );
+        })}
       </div>
       <Pagination pagination={data?.pagination} onPage={setPage} />
       {creating && <CreateProjectModal onClose={() => setCreating(false)} />}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { LanguageSwitch } from '../components/Layout.jsx';
+import AuthLayout from '../components/AuthLayout.jsx';
 import { ErrorBox, Field } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
@@ -30,21 +30,18 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-lang"><LanguageSwitch /></div>
-      <form className="card auth-card" onSubmit={submit}>
-        <h1>Mini Jira</h1>
-        <h2>{t('auth.loginTitle')}</h2>
+    <AuthLayout title={t('auth.welcomeBack')} subtitle={t('auth.loginSub')}>
+      <form onSubmit={submit}>
         <ErrorBox error={error} />
         <Field label={t('auth.email')}>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" autoFocus dir="ltr" />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" autoFocus dir="ltr" placeholder="name@example.com" />
         </Field>
         <Field label={t('auth.password')}>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" dir="ltr" />
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" dir="ltr" placeholder="••••••••" />
         </Field>
-        <button className="btn btn-primary btn-block" disabled={busy}>{busy ? t('common.loading') : t('auth.login')}</button>
-        <p className="center">{t('auth.noAccount')} <Link to="/register">{t('auth.register')}</Link></p>
+        <button className="btn btn-primary btn-block btn-lg" disabled={busy}>{busy ? t('common.loading') : t('auth.login')}</button>
       </form>
-    </div>
+      <p className="auth-alt">{t('auth.noAccount')} <Link to="/register">{t('auth.register')}</Link></p>
+    </AuthLayout>
   );
 }

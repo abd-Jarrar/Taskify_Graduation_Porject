@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { del, get, patch, post } from '../api/client.js';
 import { useDebounced, useLoad } from '../api/hooks.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import Icon from '../components/Icon.jsx';
 import { ConfirmDialog, ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner, UserChip } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
@@ -110,7 +111,10 @@ export default function AdminUsersPage() {
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>{t('admin.createUser')}</button>
       </div>
       <div className="toolbar">
-        <input className="search" type="search" placeholder={t('common.search')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <div className="search-box">
+          <Icon name="search" size={16} />
+          <input type="search" placeholder={t('common.search')} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </div>
         <select value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}>
           <option value="">{t('admin.allRoles')}</option>
           <option value="ADMIN">{t('role.ADMIN')}</option>

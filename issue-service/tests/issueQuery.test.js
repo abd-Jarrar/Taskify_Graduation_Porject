@@ -62,3 +62,13 @@ test('ORDER BY only ever uses whitelisted expressions', () => {
   assert.match(buildOrderBy('priority', 'desc'), /^CASE i\.priority WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 1 ELSE 0 END DESC/);
   assert.equal(buildOrderBy('1; DROP TABLE issues', 'sideways'), 'i.created_at DESC, i.number DESC'); // unknown -> safe default
 });
+
+import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardOrderBy } from '../src/domain/issueQuery.js';
+
+test('board columns are the three statuses; open columns show High first, Done shows the latest first', () => {
+  assert.deepEqual(BOARD_COLUMNS, ['TODO', 'IN_PROGRESS', 'DONE']);
+  assert.ok(BOARD_COLUMN_LIMIT > 0);
+  assert.match(boardOrderBy('TODO'), /CASE i\.priority WHEN 'HIGH' THEN 2.* DESC, i\.updated_at DESC/);
+  assert.equal(boardOrderBy('IN_PROGRESS'), boardOrderBy('TODO'));
+  assert.equal(boardOrderBy('DONE'), 'i.updated_at DESC, i.number DESC');
+});

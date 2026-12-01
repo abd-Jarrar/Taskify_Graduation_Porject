@@ -62,3 +62,16 @@ export function buildOrderBy(sort = 'created', order = 'desc') {
   const dir = order === 'asc' ? 'ASC' : 'DESC';
   return `${expr} ${dir}, i.number ${dir}`;
 }
+
+/**
+ * Order inside one board column: open columns show the most important cards first (High, Medium, Low),
+ * then the most recently touched; the Done column simply shows the latest finished work first.
+ */
+export function boardOrderBy(status) {
+  return status === 'DONE'
+    ? 'i.updated_at DESC, i.number DESC'
+    : `${SORTS.priority} DESC, i.updated_at DESC, i.number DESC`;
+}
+
+export const BOARD_COLUMNS = ['TODO', 'IN_PROGRESS', 'DONE'];
+export const BOARD_COLUMN_LIMIT = 50;

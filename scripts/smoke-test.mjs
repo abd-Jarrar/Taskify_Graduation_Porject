@@ -309,6 +309,23 @@ try {
       r = await call('PATCH', `/api/issues/${i1}`, { token: adminToken, body: { title: 'Admin edit' } });
       check('an admin outside the project cannot edit issues (403)', r.status === 403, JSON.stringify(r));
 
+      // board
+      r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: omarToken });
+      const cols = r.json?.columns;
+      const colNames = cols ? Object.keys(cols).join(',') : '';
+      check('board has the three columns', r.status === 200 && colNames === 'TODO,IN_PROGRESS,DONE', `${r.status} ${colNames}`);
+      check('every card sits in the column of its status', ['TODO', 'IN_PROGRESS', 'DONE'].every((s) => cols?.[s]?.issues.every((i) => i.status === s) && cols[s].total >= cols[s].issues.length), JSON.stringify(cols));
+      const boardTotal = cols ? cols.TODO.total + cols.IN_PROGRESS.total + cols.DONE.total : -1;
+      r = await call('GET', `/api/projects/${projectId}/issues?pageSize=50`, { token: omarToken });
+      check('board totals match the issue list (subtasks hidden in both)', boardTotal === r.json?.pagination?.total, `${boardTotal} vs ${r.json?.pagination?.total}`);
+      r = await call('GET', `/api/projects/${projectId}/issues/board?assignee=me`, { token: saraToken });
+      const mine = r.json?.columns ? Object.values(r.json.columns).flatMap((c) => c.issues) : [];
+      check('board filter "assigned to me" shows only Sara\'s cards', r.status === 200 && mine.length > 0 && mine.every((i) => i.assignee?.id === saraId), JSON.stringify(mine.map((i) => i.assignee?.id)));
+      r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: veraToken });
+      check('a Viewer can read the board', r.status === 200, JSON.stringify(r));
+      r = await call('GET', `/api/projects/${projectId}/issues/board?priority=URGENT`, { token: omarToken });
+      check('board rejects an unknown priority (400)', r.status === 400, JSON.stringify(r));
+
       // notifications (they arrive through RabbitMQ, so they appear a moment later)
       const waitFor = async (fn, ms = 8000) => {
         const end = Date.now() + ms;
@@ -343,7 +360,12 @@ try {
           });
           check('the reporter is told when someone else finishes a subtask (but the actor is not)', Boolean(omarGot) && omarGot.json.data.length === 1, JSON.stringify(omarGot?.json?.data));
 
-          r = await call('GET', '/api/notifications', { token: veraToken });
+          // Vera's event may still be on its way (the relay sends about once a second), so wait for it like the others.
+          const veraGot = await waitFor(async () => {
+            const v = await call('GET', '/api/notifications', { token: veraToken });
+            return v.json?.data?.length ? v : null;
+          });
+          r = veraGot || (await call('GET', '/api/notifications', { token: veraToken }));
           check('Vera got exactly her own "added to project" notification', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.type === 'MEMBER_ADDED', JSON.stringify(r.json));
 
           r = await call('PATCH', `/api/notifications/${saraFirst}/read`, { token: veraToken });

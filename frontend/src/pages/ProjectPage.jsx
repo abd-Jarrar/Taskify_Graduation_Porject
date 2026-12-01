@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { get } from '../api/client.js';
 import { useLoad } from '../api/hooks.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import BoardTab from '../components/project/BoardTab.jsx';
+import Icon from '../components/Icon.jsx';
 import IssueModal from '../components/project/IssueModal.jsx';
 import IssuesTab from '../components/project/IssuesTab.jsx';
 import MembersTab from '../components/project/MembersTab.jsx';
 import SettingsTab from '../components/project/SettingsTab.jsx';
-import { ErrorBox, RoleBadge, Spinner } from '../components/ui.jsx';
+import { colorFor, ErrorBox, RoleBadge, Spinner } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
 export default function ProjectPage() {
@@ -18,7 +20,7 @@ export default function ProjectPage() {
   const { user } = useAuth();
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const tab = ['issues', 'members', 'settings'].includes(params.get('tab')) ? params.get('tab') : 'issues';
+  const tab = ['board', 'issues', 'members', 'settings'].includes(params.get('tab')) ? params.get('tab') : 'board';
   const issueKey = params.get('issue');
 
   const project = useLoad(() => get(`/projects/${projectId}`), [projectId]);
@@ -39,24 +41,34 @@ export default function ProjectPage() {
   const canManageMembers = isManager || isAdmin;
   const canCreate = isManager || p.myRole === 'DEVELOPER';
   const memberList = members.data?.data ?? [];
-  const tabs = [['issues', t('tabs.issues')], ['members', t('tabs.members')], ['settings', t('tabs.settings')]];
+  const tabs = [['board', 'board', t('tabs.board')], ['issues', 'list', t('tabs.issues')], ['members', 'users', t('tabs.members')], ['settings', 'settings', t('tabs.settings')]];
+  const [tileBg, tileFg] = colorFor(p.key);
 
   return (
     <div>
+      <nav className="breadcrumb" aria-label="breadcrumb">
+        <Link to="/">{t('nav.projects')}</Link><span>/</span><span dir="ltr">{p.key}</span>
+      </nav>
       <div className="page-head">
-        <div>
-          <h1><span className="key-tag" dir="ltr">{p.key}</span> {p.name}</h1>
-          {p.description && <p className="muted">{p.description}</p>}
+        <div className="project-title">
+          <span className="project-tile project-tile-lg" style={{ background: tileBg, color: tileFg }} dir="ltr">{p.key.slice(0, 3)}</span>
+          <div>
+            <h1>{p.name}</h1>
+            {p.description && <p className="muted">{p.description}</p>}
+          </div>
         </div>
         <div>{p.myRole ? <RoleBadge role={p.myRole} /> : <span className="badge badge-gray">{t('projects.viewingAsAdmin')}</span>}</div>
       </div>
 
       <div className="tabs" role="tablist">
-        {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'on' : ''}`} onClick={() => update({ tab: id === 'issues' ? null : id })}>{label}</button>
+        {tabs.map(([id, icon, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'on' : ''}`} onClick={() => update({ tab: id === 'board' ? null : id })}><Icon name={icon} size={16} />{label}</button>
         ))}
       </div>
 
+      {tab === 'board' && (
+        <BoardTab project={p} members={memberList} canCreate={canCreate} canAssign={isManager} refreshKey={refreshKey} onOpen={(key) => update({ issue: key })} onChanged={bump} />
+      )}
       {tab === 'issues' && (
         <IssuesTab project={p} members={memberList} canCreate={canCreate} canAssign={isManager} refreshKey={refreshKey}
           onOpen={(key) => update({ issue: key })} onChanged={bump} />

@@ -1,5 +1,5 @@
 import { pool, query } from '../db/pool.js';
-import { buildListFilter, buildOrderBy } from '../domain/issueQuery.js';
+import { BOARD_COLUMN_LIMIT, BOARD_COLUMNS, boardOrderBy, buildListFilter, buildOrderBy } from '../domain/issueQuery.js';
 import {
   assertCanBeParent,
   assertStandaloneType,
@@ -200,6 +200,49 @@ export async function listIssues(user, projectId, q) {
     data: rows.map((r) => mapIssue(r, { users, types })),
     pagination: { page: q.page, pageSize: q.pageSize, total: c[0].total, totalPages: Math.ceil(c[0].total / q.pageSize) },
   };
+}
+
+/**
+ * The Kanban board: three columns (To Do / In Progress / Done), each with its total and at most
+ * BOARD_COLUMN_LIMIT cards. Same filters as the list, except status (the columns are the status).
+ * Moving a card is the existing status change (PATCH /issues/:key/status), so the same rules apply.
+ */
+export async function getBoard(user, projectId, q) {
+  await projectAccess(user, projectId);
+  const { whereSql, params } = buildListFilter({
+    projectId,
+    userId: user.id,
+    filters: { priority: q.priority, typeIds: q.typeId, assignee: q.assignee, search: q.search, includeSubtasks: q.includeSubtasks },
+  });
+
+  const counts = await query(`SELECT i.status, COUNT(*)::int AS n FROM issues i WHERE ${whereSql} GROUP BY i.status`, params);
+  const total = Object.fromEntries(counts.rows.map((r) => [r.status, r.n]));
+
+  const perColumn = await Promise.all(
+    BOARD_COLUMNS.map((status) =>
+      query(
+        `SELECT i.*, p.key AS parent_key,
+                (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id) AS subtask_total,
+                (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status = 'DONE') AS subtask_done
+         FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
+         WHERE ${whereSql} AND i.status = $${params.length + 1}
+         ORDER BY ${boardOrderBy(status)}
+         LIMIT $${params.length + 2}`,
+        [...params, status, BOARD_COLUMN_LIMIT],
+      ),
+    ),
+  );
+
+  const allRows = perColumn.flatMap((r) => r.rows);
+  const [types, users] = await Promise.all([
+    getIssueTypes(projectId),
+    resolveUsers(allRows.flatMap((r) => [r.assignee_id, r.reporter_id])),
+  ]);
+  const columns = {};
+  BOARD_COLUMNS.forEach((status, i) => {
+    columns[status] = { total: total[status] ?? 0, issues: perColumn[i].rows.map((r) => mapIssue(r, { users, types })) };
+  });
+  return { columns, limit: BOARD_COLUMN_LIMIT };
 }
 
 async function buildDetail(user, row, access) {
