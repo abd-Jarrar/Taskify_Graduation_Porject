@@ -1,0 +1,132 @@
+import { useEffect } from 'react';
+import { useI18n } from '../i18n/index.jsx';
+
+export function Spinner() {
+  const { t } = useI18n();
+  return <div className="spinner" role="status">{t('common.loading')}</div>;
+}
+
+export function ErrorBox({ error, onRetry }) {
+  const { t, errorMessage } = useI18n();
+  if (!error) return null;
+  const details = Array.isArray(error.details) ? error.details : [];
+  return (
+    <div className="alert alert-error" role="alert">
+      <div>{errorMessage(error)}</div>
+      {details.length > 0 && (
+        <ul>
+          {details.map((d, i) => (
+            <li key={i}>{d.field ? `${d.field}: ` : ''}{d.message}</li>
+          ))}
+        </ul>
+      )}
+      {onRetry && (
+        <button type="button" className="btn btn-small" onClick={onRetry}>{t('common.retry')}</button>
+      )}
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children, wide = false }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const { t } = useI18n();
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('common.close')}>×</button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** A yes/no question in a dialog. `danger` makes the confirm button red. */
+export function ConfirmDialog({ title, message, confirmLabel, danger = false, busy = false, onConfirm, onCancel }) {
+  const { t } = useI18n();
+  return (
+    <Modal title={title} onClose={onCancel}>
+      <p>{message}</p>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onCancel} disabled={busy}>{t('common.cancel')}</button>
+        <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={onConfirm} disabled={busy}>
+          {confirmLabel || t('common.confirm')}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+export function Field({ label, hint, children }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  );
+}
+
+export function Avatar({ user, size = 28 }) {
+  const name = user?.name || '?';
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
+  const style = { width: size, height: size, fontSize: size * 0.4 };
+  if (user?.avatarUrl) return <img className="avatar" style={style} src={user.avatarUrl} alt="" />;
+  return <span className="avatar avatar-initials" style={style} aria-hidden="true">{initials}</span>;
+}
+
+export function UserChip({ user }) {
+  const { t } = useI18n();
+  if (!user) return <span className="muted">{t('issue.unassigned')}</span>;
+  return (
+    <span className="user-chip">
+      <Avatar user={user} size={22} />
+      <span>{user.name || user.id}</span>
+    </span>
+  );
+}
+
+export function Pagination({ pagination, onPage }) {
+  const { t } = useI18n();
+  if (!pagination || pagination.totalPages <= 1) return null;
+  const { page, totalPages, total } = pagination;
+  return (
+    <nav className="pagination" aria-label="pagination">
+      <button type="button" className="btn btn-small" disabled={page <= 1} onClick={() => onPage(page - 1)}>{t('common.prev')}</button>
+      <span>{t('common.pageOf', { page, totalPages })} · {t('common.total', { total })}</span>
+      <button type="button" className="btn btn-small" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>{t('common.next')}</button>
+    </nav>
+  );
+}
+
+const STATUS_CLASS = { TODO: 'gray', IN_PROGRESS: 'blue', DONE: 'green' };
+const PRIORITY_CLASS = { LOW: 'gray', MEDIUM: 'amber', HIGH: 'red' };
+const ROLE_CLASS = { MANAGER: 'purple', DEVELOPER: 'blue', VIEWER: 'gray', ADMIN: 'red', MEMBER: 'gray' };
+
+export function StatusBadge({ status }) {
+  const { t } = useI18n();
+  return <span className={`badge badge-${STATUS_CLASS[status] || 'gray'}`}>{t(`status.${status}`)}</span>;
+}
+export function PriorityBadge({ priority }) {
+  const { t } = useI18n();
+  return <span className={`badge badge-${PRIORITY_CLASS[priority] || 'gray'}`}>{t(`priority.${priority}`)}</span>;
+}
+export function RoleBadge({ role }) {
+  const { t } = useI18n();
+  if (!role) return null;
+  return <span className={`badge badge-${ROLE_CLASS[role] || 'gray'}`}>{t(`role.${role}`)}</span>;
+}
+export function TypeBadge({ type }) {
+  if (!type) return null;
+  return (
+    <span className="type-badge" style={type.color ? { borderColor: type.color, color: type.color } : undefined}>
+      {type.name}
+    </span>
+  );
+}

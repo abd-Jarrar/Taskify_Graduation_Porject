@@ -1,0 +1,257 @@
+import { useEffect, useState } from 'react';
+import { del, get, patch, post } from '../../api/client.js';
+import { useI18n } from '../../i18n/index.jsx';
+import { ConfirmDialog, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
+
+const STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
+
+/** Everything about one issue: view, edit (Manager), move (Manager / assignee), subtasks, delete (Manager). */
+export default function IssueModal({ issueKey, project, members, onOpen, onClose, onChanged }) {
+  const { t, formatDate } = useI18n();
+  const [issue, setIssue] = useState(null);
+  const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [confirm, setConfirm] = useState(null); // { kind: 'status'|'delete', ... }
+  const [busy, setBusy] = useState(false);
+  const [subtaskTitle, setSubtaskTitle] = useState('');
+
+  const load = () => {
+    setError(null);
+    get(`/issues/${issueKey}`).then(setIssue).catch(setError);
+  };
+  useEffect(() => {
+    setIssue(null);
+    setEditing(false);
+    setActionError(null);
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issueKey]);
+
+  const run = async (fn) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await fn();
+      return true;
+    } catch (err) {
+      setActionError(err);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeStatus = async (status, confirmed = false) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      setIssue(await patch(`/issues/${issueKey}/status`, { status, confirm: confirmed }));
+      setConfirm(null);
+      onChanged();
+    } catch (err) {
+      if (err.code === 'UNFINISHED_SUBTASKS') setConfirm({ kind: 'status', status, count: err.details?.unfinished ?? '' });
+      else setActionError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (confirmed = false) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await del(`/issues/${issueKey}`, confirmed ? { confirm: 'true' } : undefined);
+      onChanged();
+      onClose();
+    } catch (err) {
+      if (err.code === 'HAS_SUBTASKS') setConfirm({ kind: 'delete', count: err.details?.subtasks ?? '' });
+      else setActionError(err);
+      setBusy(false);
+    }
+  };
+
+  const addSubtask = async (e) => {
+    e.preventDefault();
+    if (!subtaskTitle.trim()) return;
+    const ok = await run(async () => {
+      await post(`/issues/${issueKey}/subtasks`, { title: subtaskTitle.trim() });
+      setSubtaskTitle('');
+      load();
+      onChanged();
+    });
+    return ok;
+  };
+
+  if (error) {
+    return (
+      <Modal title={issueKey} onClose={onClose}>
+        <ErrorBox error={error} />
+      </Modal>
+    );
+  }
+  if (!issue) {
+    return (
+      <Modal title={issueKey} onClose={onClose}>
+        <Spinner />
+      </Modal>
+    );
+  }
+  const perms = issue.permissions;
+
+  return (
+    <Modal title={issue.key} onClose={onClose} wide>
+      <ErrorBox error={actionError} />
+      {issue.parent && (
+        <p className="muted small">
+          {t('issue.parent')}: <button type="button" className="link-btn" onClick={() => onOpen(issue.parent.key)}><span dir="ltr">{issue.parent.key}</span> {issue.parent.title}</button>
+        </p>
+      )}
+
+      {editing ? (
+        <EditForm issue={issue} project={project} members={members} perms={perms} onCancel={() => setEditing(false)}
+          onSaved={(updated) => { setIssue((cur) => ({ ...cur, ...updated, subtasks: cur.subtasks, progress: cur.progress, permissions: cur.permissions, parent: cur.parent })); setEditing(false); onChanged(); load(); }} />
+      ) : (
+        <>
+          <h3 className="issue-title">{issue.title}</h3>
+          <div className="meta-row">
+            <TypeBadge type={issue.type} />
+            <PriorityBadge priority={issue.priority} />
+            <StatusBadge status={issue.status} />
+          </div>
+          <p className="description">{issue.description || <span className="muted">{t('issue.noDescription')}</span>}</p>
+          <dl className="props">
+            <dt>{t('issue.assignee')}</dt><dd><UserChip user={issue.assignee} /></dd>
+            <dt>{t('issue.reporter')}</dt><dd><UserChip user={issue.reporter} /></dd>
+            <dt>{t('issue.created')}</dt><dd>{formatDate(issue.createdAt)}</dd>
+            <dt>{t('issue.updated')}</dt><dd>{formatDate(issue.updatedAt)}</dd>
+          </dl>
+          <div className="actions start">
+            {perms.canChangeStatus && (
+              <label className="inline-field">
+                <span>{t('issue.status')}</span>
+                <select value={issue.status} disabled={busy} onChange={(e) => changeStatus(e.target.value)}>
+                  {STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+                </select>
+              </label>
+            )}
+            {perms.canEdit && <button type="button" className="btn" onClick={() => setEditing(true)}>{t('common.edit')}</button>}
+            {perms.canDelete && <button type="button" className="btn btn-danger" onClick={() => remove(false)} disabled={busy}>{t('common.delete')}</button>}
+          </div>
+        </>
+      )}
+
+      {!issue.parent && (
+        <section className="subtasks">
+          <h4>
+            {t('issue.subtasks')}
+            {issue.progress?.total > 0 && <span className="muted"> · {t('issue.progress', { done: issue.progress.done, total: issue.progress.total })}</span>}
+          </h4>
+          {issue.progress?.total > 0 && (
+            <div className="progress"><div style={{ width: `${Math.round((issue.progress.done / issue.progress.total) * 100)}%` }} /></div>
+          )}
+          {issue.subtasks.length === 0 && <p className="muted small">{t('issue.noSubtasks')}</p>}
+          <ul className="subtask-list">
+            {issue.subtasks.map((s) => (
+              <li key={s.key}>
+                <button type="button" className="link-btn" onClick={() => onOpen(s.key)}><span dir="ltr">{s.key}</span> {s.title}</button>
+                <StatusBadge status={s.status} />
+                <UserChip user={s.assignee} />
+              </li>
+            ))}
+          </ul>
+          {perms.canCreateSubtask && (
+            <form className="inline-form" onSubmit={addSubtask}>
+              <input value={subtaskTitle} onChange={(e) => setSubtaskTitle(e.target.value)} placeholder={t('issue.subtaskTitle')} maxLength={200} />
+              <button className="btn" disabled={busy || !subtaskTitle.trim()}>{t('issue.addSubtask')}</button>
+            </form>
+          )}
+        </section>
+      )}
+
+      {confirm?.kind === 'status' && (
+        <ConfirmDialog
+          title={t('issue.unfinishedTitle')}
+          message={t('issue.unfinishedMessage', { n: confirm.count })}
+          confirmLabel={t('issue.finishAnyway')}
+          busy={busy}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => changeStatus(confirm.status, true)}
+        />
+      )}
+      {confirm?.kind === 'delete' && (
+        <ConfirmDialog
+          danger
+          title={t('issue.deleteTitle')}
+          message={t('issue.deleteWithSubtasks', { n: confirm.count })}
+          confirmLabel={t('common.delete')}
+          busy={busy}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => remove(true)}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function EditForm({ issue, project, members, perms, onCancel, onSaved }) {
+  const { t } = useI18n();
+  const [form, setForm] = useState({
+    title: issue.title,
+    description: issue.description || '',
+    priority: issue.priority,
+    typeId: issue.type?.id || '',
+    assigneeId: issue.assignee?.id || '',
+  });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const isSubtask = Boolean(issue.parent);
+  const standalone = project.issueTypes.filter((x) => x.category === 'STANDALONE');
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const body = { title: form.title.trim(), description: form.description, priority: form.priority };
+    if (!isSubtask && form.typeId !== issue.type?.id) body.typeId = form.typeId;
+    if (perms.canAssign && form.assigneeId !== (issue.assignee?.id || '')) body.assigneeId = form.assigneeId || null;
+    try {
+      onSaved(await patch(`/issues/${issue.key}`, body));
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <ErrorBox error={error} />
+      <Field label={t('issue.title')}><input value={form.title} onChange={set('title')} required maxLength={200} autoFocus /></Field>
+      <Field label={t('issue.description')}><textarea value={form.description} onChange={set('description')} rows={5} maxLength={20000} /></Field>
+      <div className="form-row">
+        <Field label={t('issue.priority')}>
+          <select value={form.priority} onChange={set('priority')}>{PRIORITIES.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}</select>
+        </Field>
+        {!isSubtask && (
+          <Field label={t('issue.type')}>
+            <select value={form.typeId} onChange={set('typeId')}>{standalone.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          </Field>
+        )}
+        {perms.canAssign && (
+          <Field label={t('issue.assignee')}>
+            <select value={form.assigneeId} onChange={set('assigneeId')}>
+              <option value="">{t('issue.unassigned')}</option>
+              {members.map((m) => <option key={m.userId} value={m.userId}>{m.user.name || m.userId}</option>)}
+            </select>
+          </Field>
+        )}
+      </div>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onCancel}>{t('common.cancel')}</button>
+        <button className="btn btn-primary" disabled={busy}>{t('common.save')}</button>
+      </div>
+    </form>
+  );
+}

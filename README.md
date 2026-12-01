@@ -3,7 +3,7 @@
 A simplified Jira built as microservices (graduation project).
 
 ```
-Frontend (planned) --> API Gateway :4000 --> Identity :4001   (built)
+Frontend :5173 (built) --> API Gateway :4000 --> Identity :4001   (built)
                                          |-> Project  :4002   (built)
                                          |-> Issue    :4003   (built)
                                          '-> Notification :4004   (built)
@@ -13,6 +13,7 @@ Events between services:  service --(outbox)--> RabbitMQ --> Issue Service, Noti
 
 | Folder | What |
 |---|---|
+| `frontend/` | React web app (English and Arabic, right-to-left aware) |
 | `api-gateway/` | Single entry point: JWT check, routing, rate limits |
 | `identity-service/` | Accounts, sessions, admin user management, admin audit log |
 | `project-service/` | Projects, members (add by exact email), issue types |
@@ -50,7 +51,9 @@ If you started an older version of this compose file before, reset the database 
 8. In five terminals: `cd identity-service && npm install && npm run dev`, then the same in `project-service`, `issue-service`, `notification-service`, then `api-gateway`.
 9. `node scripts/smoke-test.mjs` (Node 20+). It logs in as the seeded admin, so use the `ADMIN_EMAIL` / `ADMIN_PASSWORD` from the Identity `.env` (pass them as environment variables if they differ from the defaults).
 
-Unit tests: `npm test` inside each service.
+10. The web app: `cd frontend && npm install && npm run dev`, then open http://localhost:5173.
+
+Unit tests: `npm test` inside each service and inside `frontend`.
 
 ## Events
 Each service writes its events into its own `outbox` table in the same transaction as the data change; a background relay
