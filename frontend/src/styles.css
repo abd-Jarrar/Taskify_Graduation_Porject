@@ -306,3 +306,18 @@ textarea { width: 100%; resize: vertical; }
 .mention-menu { position: absolute; inset-inline-start: 0; top: 100%; z-index: 20; min-width: 220px; max-width: 100%; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--surface, #fff); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16); }
 .mention-menu button { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.4rem 0.55rem; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .mention-menu button:hover, .mention-menu button.active { background: rgba(79, 70, 229, 0.1); }
+
+/* ---- sprints and backlog ---- */
+.toolbar-title { margin: 0; font-size: 1.15rem; }
+.toolbar-inline { margin-bottom: 0.6rem; }
+.panel.sprint-active { border-inline-start: 4px solid var(--primary); }
+.sprint-head { display: flex; flex-wrap: wrap; gap: 0.8rem; justify-content: space-between; align-items: flex-start; margin-bottom: 0.7rem; }
+.sprint-head h3 { margin: 0 0 0.2rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.sprint-goal { margin: 0.3rem 0 0; }
+.sprint-side { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+.sprint-dates { display: inline-flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; color: var(--muted, #64748b); font-size: 0.9rem; }
+.sprint-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.sprint-banner { display: flex; flex-wrap: wrap; gap: 0.8rem; justify-content: space-between; align-items: center; padding: 0.8rem 1rem; margin-bottom: 0.8rem; background: var(--primary-soft); border: 1px solid var(--line); border-radius: 12px; }
+.past-sprints { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.past-row { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; margin-bottom: 1rem; }

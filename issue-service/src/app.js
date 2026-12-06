@@ -5,6 +5,7 @@ import { logger } from './logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import internalRoutes from './routes/internal.routes.js';
 import { issueRoutes, projectIssues } from './routes/issues.routes.js';
+import sprintRoutes from './routes/sprints.routes.js';
 
 const app = express();
 
@@ -37,6 +38,7 @@ app.get('/health', async (req, res) => {
 });
 
 app.use('/projects/:projectId/issues', projectIssues);
+app.use('/projects/:projectId/sprints', sprintRoutes);
 app.use('/issues', issueRoutes);
 app.use('/internal', internalRoutes);
 

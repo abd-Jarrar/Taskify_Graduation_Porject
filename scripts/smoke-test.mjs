@@ -309,6 +309,45 @@ try {
       r = await call('PATCH', `/api/issues/${i1}`, { token: adminToken, body: { title: 'Admin edit' } });
       check('an admin outside the project cannot edit issues (403)', r.status === 403, JSON.stringify(r));
 
+      // sprints: plan and start (the board shows only the active sprint)
+      const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+      const today = new Date().toISOString().slice(0, 10);
+      const spBase = `/api/projects/${projectId}/sprints`;
+      r = await call('POST', spBase, { token: saraToken, body: { name: 'Sprint 1', startDate: today, endDate: addDays(today, 13) } });
+      check('a Developer cannot create a sprint (403)', r.status === 403, JSON.stringify(r));
+      r = await call('POST', spBase, { token: omarToken, body: { name: 'Bad', startDate: addDays(today, 5), endDate: today } });
+      check('a sprint cannot end before it starts (400)', r.status === 400 && r.json?.error?.code === 'INVALID_DATES', JSON.stringify(r));
+      r = await call('POST', spBase, { token: omarToken, body: { name: 'Sprint 1', goal: 'Ship the first version', startDate: today, endDate: addDays(today, 13) } });
+      check('the Manager creates a Planned sprint', r.status === 201 && r.json?.status === 'PLANNED' && r.json?.issueCount === 0 && r.json?.overdue === false, JSON.stringify(r.json));
+      const sp1 = r.json?.id;
+      r = await call('POST', `${spBase}/${sp1}/start`, { token: omarToken });
+      check('an empty sprint cannot start (400)', r.status === 400 && r.json?.error?.code === 'SPRINT_EMPTY', JSON.stringify(r));
+      r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: omarToken });
+      check('with no active sprint the board is empty and says so', r.status === 200 && r.json?.sprint === null && r.json?.columns?.TODO?.total === 0, JSON.stringify(r.json));
+      r = await call('GET', `${base}?sprint=none&pageSize=50&sort=backlog`, { token: omarToken });
+      const topKeys = (r.json?.data ?? []).map((x) => x.key);
+      check('without sprints every issue is in the backlog, most important first', r.status === 200 && topKeys.length >= 2 && r.json.data[0].priority === 'HIGH', JSON.stringify(topKeys));
+      r = await call('POST', `${spBase}/move`, { token: saraToken, body: { issueKeys: topKeys, sprintId: sp1 } });
+      check('a Developer cannot plan a sprint (403)', r.status === 403, JSON.stringify(r));
+      r = await call('POST', `${spBase}/move`, { token: omarToken, body: { issueKeys: [s1], sprintId: sp1 } });
+      check('a subtask cannot be moved alone (400)', r.status === 400 && r.json?.error?.code === 'SUBTASK_CANNOT_MOVE', JSON.stringify(r));
+      r = await call('POST', `${spBase}/move`, { token: omarToken, body: { issueKeys: topKeys, sprintId: sp1 } });
+      check('the Manager moves the backlog into the sprint', r.status === 200 && r.json?.moved === topKeys.length, JSON.stringify(r.json));
+      r = await call('GET', `/api/issues/${s1}`, { token: omarToken });
+      check('subtasks follow their parent into the sprint', r.status === 200 && r.json?.sprintId === sp1, JSON.stringify({ s: r.json?.sprintId }));
+      r = await call('GET', `${base}?sprint=none`, { token: omarToken });
+      check('the backlog is now empty', r.status === 200 && r.json?.pagination?.total === 0, JSON.stringify(r.json?.pagination));
+      r = await call('POST', spBase, { token: omarToken, body: { name: 'Sprint 2', startDate: addDays(today, 14), endDate: addDays(today, 27) } });
+      const sp2 = r.json?.id;
+      r = await call('POST', `${spBase}/${sp1}/start`, { token: omarToken });
+      check('the Manager starts the sprint', r.status === 200 && r.json?.status === 'ACTIVE' && r.json?.issueCount === topKeys.length, JSON.stringify(r.json));
+      r = await call('POST', `${spBase}/${sp2}/start`, { token: omarToken });
+      check('only one sprint can be active (409)', r.status === 409 && r.json?.error?.code === 'SPRINT_ALREADY_ACTIVE', JSON.stringify(r));
+      r = await call('DELETE', `${spBase}/${sp1}`, { token: omarToken });
+      check('an active sprint cannot be deleted (409)', r.status === 409, JSON.stringify(r));
+      r = await call('PATCH', `${spBase}/${sp1}`, { token: omarToken, body: { endDate: addDays(today, 20) } });
+      check('the dates of an active sprint are locked (409)', r.status === 409 && r.json?.error?.code === 'SPRINT_DATES_LOCKED', JSON.stringify(r));
+
       // board
       r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: omarToken });
       const cols = r.json?.columns;
@@ -455,6 +494,43 @@ try {
         }
       }
 
+      // sprints: extend and complete
+      r = await call('POST', `/api/issues/${i2}/subtasks`, { token: omarToken, body: { title: 'Added during the sprint' } });
+      check('a subtask created inside a sprint joins that sprint', r.status === 201 && r.json?.sprintId === sp1, JSON.stringify({ s: r.json?.sprintId }));
+      r = await call('POST', `${spBase}/${sp1}/extend`, { token: saraToken, body: { endDate: addDays(today, 17) } });
+      check('a Developer cannot extend (403)', r.status === 403, JSON.stringify(r));
+      r = await call('POST', `${spBase}/${sp2}/extend`, { token: omarToken, body: { endDate: addDays(today, 30) } });
+      check('a planned sprint cannot be extended (400)', r.status === 400 && r.json?.error?.code === 'SPRINT_NOT_ACTIVE', JSON.stringify(r));
+      r = await call('POST', `${spBase}/${sp1}/extend`, { token: omarToken, body: { endDate: addDays(today, 13) } });
+      check('the new end date must be later (400)', r.status === 400 && r.json?.error?.code === 'INVALID_EXTENSION', JSON.stringify(r));
+      r = await call('POST', `${spBase}/${sp1}/extend`, { token: omarToken, body: { endDate: addDays(today, 17), reason: 'Needs more time' } });
+      check('the Manager extends the sprint: marked as extended', r.status === 200 && r.json?.endDate === addDays(today, 17) && r.json?.extended === true, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?sprint=${sp1}&pageSize=50`, { token: omarToken });
+      const inSprint = r.json?.data ?? [];
+      const doneInSprint = inSprint.filter((x) => x.status === 'DONE').length;
+      r = await call('POST', `${spBase}/${sp1}/complete`, { token: saraToken });
+      check('a Developer cannot complete a sprint (403)', r.status === 403, JSON.stringify(r));
+      r = await call('POST', `${spBase}/${sp1}/complete`, { token: omarToken });
+      check('the Manager completes the sprint and the counts are saved', r.status === 200 && r.json?.status === 'COMPLETED' && r.json?.completedCount === doneInSprint && r.json?.unfinishedCount === inSprint.length - doneInSprint, JSON.stringify({ r: r.json, doneInSprint, n: inSprint.length }));
+      r = await call('GET', `${base}?sprint=none&pageSize=50&includeSubtasks=true`, { token: omarToken });
+      const returned = r.json?.data ?? [];
+      check('unfinished issues are back in the backlog without an assignee, status unchanged', r.status === 200 && returned.length > 0 && returned.filter((x) => !x.parentKey).every((x) => x.status !== 'DONE' && x.assignee === null), JSON.stringify(returned.map((x) => [x.key, x.status, x.assignee?.id])));
+      r = await call('GET', `/api/issues/${i1}`, { token: omarToken });
+      check('a Done issue stays linked to the completed sprint as history', r.status === 200 && r.json?.sprintId === sp1, JSON.stringify({ s: r.json?.sprintId }));
+      r = await call('POST', `${spBase}/move`, { token: omarToken, body: { issueKeys: [i1], sprintId: sp2 } });
+      check('an issue from a completed sprint cannot be moved (400)', r.status === 400 && r.json?.error?.code === 'ISSUE_IN_COMPLETED_SPRINT', JSON.stringify(r));
+      r = await call('POST', `${spBase}/${sp1}/extend`, { token: omarToken, body: { endDate: addDays(today, 30) } });
+      check('a completed sprint cannot be extended (400)', r.status === 400 && r.json?.error?.code === 'SPRINT_NOT_ACTIVE', JSON.stringify(r));
+      r = await call('GET', spBase, { token: veraToken });
+      check('a Viewer reads the sprint list: Sprint 2 planned, Sprint 1 in the past list', r.status === 200 && r.json?.data?.[0]?.id === sp2 && r.json?.data?.at(-1)?.id === sp1 && r.json?.permissions?.canManage === false, JSON.stringify(r.json?.data?.map((x) => x.status)));
+      r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: omarToken });
+      check('after completing, the board has no active sprint again', r.status === 200 && r.json?.sprint === null, JSON.stringify(r.json?.sprint));
+      r = await call('POST', `${spBase}/move`, { token: omarToken, body: { issueKeys: [returned.find((x) => !x.parentKey)?.key], sprintId: sp2 } });
+      check('the Manager plans the next sprint from the returned issues', r.status === 200 && r.json?.moved === 1, JSON.stringify(r));
+      r = await call('POST', `${spBase}/${sp2}/start`, { token: omarToken });
+      check('the next sprint starts (the previous one is no longer active)', r.status === 200 && r.json?.status === 'ACTIVE', JSON.stringify(r.json));
+
       // delete
       r = await call('DELETE', `/api/issues/${i1}`, { token: saraToken });
       check('a Developer cannot delete (403)', r.status === 403, JSON.stringify(r));
@@ -469,7 +545,7 @@ try {
       check('its subtasks were deleted with it (404)', r.status === 404, JSON.stringify(r));
 
       r = await call('POST', base, { token: omarToken, body: { title: 'After delete' } });
-      check('keys are never reused: the next key follows the last', r.status === 201 && r.json?.key === `${key}-5`, JSON.stringify(r.json));
+      check('keys are never reused: the next key follows the last', r.status === 201 && r.json?.key === `${key}-6`, JSON.stringify(r.json));
 
       r = await call('GET', `/api/issues/${key}-9999`, { token: omarToken });
       check('an unknown issue key gives 404', r.status === 404, JSON.stringify(r));

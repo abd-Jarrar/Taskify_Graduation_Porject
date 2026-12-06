@@ -95,3 +95,24 @@ order yet. Moving a card is the normal `PATCH /issues/:key/status`, so the same 
 - Mentioned people must be members of the project (checked fresh, max 10), otherwise `400 MENTION_NOT_MEMBER`.
 - Events (outbox, same transaction): `comment.created` and, when an edit adds new people, `comment.mention_added`.
 - Migration `003_comments.sql` runs on start. Comments are deleted with their issue.
+
+## Sprints and the backlog
+
+Table `sprints` (+ `sprint_extensions`), and a nullable `issues.sprint_id` (NULL = backlog). The database allows only one ACTIVE sprint per project (partial unique index).
+Everything below is under `/projects/:projectId/sprints`; anyone who can see the project reads, only a Manager writes.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/` | Active, planned, then past sprints (newest first), with live counts |
+| POST | `/` | Create `{name, goal?, startDate, endDate}` (max 28 days) |
+| PATCH | `/:sprintId` | Edit name/goal; dates only while Planned |
+| DELETE | `/:sprintId` | Planned only; its issues return to the backlog |
+| POST | `/move` | `{issueKeys, sprintId \| null}` plan: move top-level issues (subtasks follow) into a sprint or back to the backlog |
+| POST | `/:sprintId/start` | Needs at least one issue and no other active sprint |
+| POST | `/:sprintId/complete` | One transaction: not-Done issues (and their subtasks) return to the backlog without an assignee; Done issues stay as history; `completedCount` / `unfinishedCount` saved |
+| POST | `/:sprintId/extend` | `{endDate, reason?}` active only, later than the current end and not in the past |
+
+- Backlog = `GET /projects/:projectId/issues?sprint=none&sort=backlog` (priority, then oldest first). `?sprint=<id>` lists one sprint's issues.
+- `GET /projects/:projectId/issues/board` now returns `{ sprint, columns }` and shows only the active sprint (`sprint: null` and empty columns when none).
+- A sprint is "overdue" when it is active and its end date has passed (no automatic completion).
+- New issues start in the backlog; a new subtask joins its parent's sprint.

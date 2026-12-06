@@ -24,6 +24,7 @@ import { publish } from '../events/publisher.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { resolveUsers } from './identityClient.js';
 import { getIssueTypes, getMembership } from './projectClient.js';
+import { getActiveSprint } from './sprintRead.js';
 
 const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
 const issueNotFound = () => notFound('ISSUE_NOT_FOUND', 'Issue not found');
@@ -31,7 +32,7 @@ const issueNotFound = () => notFound('ISSUE_NOT_FOUND', 'Issue not found');
 // ------------------------------------------------------------------ access
 
 /** The caller's access to a project, or 404 when they may not even know it exists. */
-async function projectAccess(user, projectId) {
+export async function projectAccess(user, projectId) {
   const membership = await getMembership(projectId, user.id);
   const access = accessOf(user, membership);
   if (!canView(access)) throw projectNotFound();
@@ -77,6 +78,7 @@ function mapIssue(r, { users, types }, { description = false } = {}) {
     assignee: r.assignee_id ? (users.get(r.assignee_id) ?? { id: r.assignee_id }) : null,
     reporter: users.get(r.reporter_id) ?? { id: r.reporter_id },
     parentKey: r.parent_key ?? null,
+    sprintId: r.sprint_id ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -98,11 +100,11 @@ async function insertIssue(client, f) {
   const number = c[0].last_number;
   const { rows } = await client.query(
     `INSERT INTO issues (project_id, project_key, number, key, type_id, title, description, priority, status,
-                         assignee_id, reporter_id, parent_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+                         assignee_id, reporter_id, parent_id, sprint_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
     [
       f.projectId, f.projectKey, number, formatKey(f.projectKey, number), f.typeId, f.title, f.description,
-      f.priority, f.status, f.assigneeId, f.reporterId, f.parentId ?? null,
+      f.priority, f.status, f.assigneeId, f.reporterId, f.parentId ?? null, f.sprintId ?? null,
     ],
   );
   return rows[0];
@@ -147,6 +149,13 @@ export async function createIssue(user, projectId, body) {
   return buildDetail(user, row, access);
 }
 
+/** A new subtask joins its parent's sprint, unless that sprint is already completed (history stays untouched). */
+async function inheritableSprint(client, parent) {
+  if (!parent.sprint_id) return null;
+  const { rows } = await client.query('SELECT status FROM sprints WHERE id = $1', [parent.sprint_id]);
+  return rows[0] && rows[0].status !== 'COMPLETED' ? parent.sprint_id : null;
+}
+
 export async function createSubtask(user, parentKey, body) {
   const { row: parent, access } = await loadWithAccess(user, parentKey);
   if (!canCreateIssue(access)) throw forbidden('FORBIDDEN', 'Your role in this project does not allow creating subtasks');
@@ -160,6 +169,7 @@ export async function createSubtask(user, parentKey, body) {
       projectId: parent.project_id, projectKey: parent.project_key, typeId: subtaskType(types).id,
       title: body.title, description: body.description, priority: body.priority, status: 'TODO',
       assigneeId, reporterId: user.id, parentId: parent.id,
+      sprintId: await inheritableSprint(client, parent),
     });
     await announceAssigned(created, assigneeId, user.id, client);
     return created;
@@ -176,7 +186,7 @@ export async function listIssues(user, projectId, q) {
     userId: user.id,
     filters: {
       status: q.status, priority: q.priority, typeIds: q.typeId, assignee: q.assignee,
-      search: q.search, includeSubtasks: q.includeSubtasks,
+      search: q.search, includeSubtasks: q.includeSubtasks, sprint: q.sprint,
     },
   });
 
@@ -209,10 +219,16 @@ export async function listIssues(user, projectId, q) {
  */
 export async function getBoard(user, projectId, q) {
   await projectAccess(user, projectId);
+  // With sprints the board shows only the active sprint; without one it is empty (the client explains why).
+  const sprint = await getActiveSprint(projectId);
+  if (!sprint) {
+    const empty = () => ({ total: 0, issues: [] });
+    return { sprint: null, columns: { TODO: empty(), IN_PROGRESS: empty(), DONE: empty() }, limit: BOARD_COLUMN_LIMIT };
+  }
   const { whereSql, params } = buildListFilter({
     projectId,
     userId: user.id,
-    filters: { priority: q.priority, typeIds: q.typeId, assignee: q.assignee, search: q.search, includeSubtasks: q.includeSubtasks },
+    filters: { priority: q.priority, typeIds: q.typeId, assignee: q.assignee, search: q.search, includeSubtasks: q.includeSubtasks, sprint: sprint.id },
   });
 
   const counts = await query(`SELECT i.status, COUNT(*)::int AS n FROM issues i WHERE ${whereSql} GROUP BY i.status`, params);
@@ -242,7 +258,7 @@ export async function getBoard(user, projectId, q) {
   BOARD_COLUMNS.forEach((status, i) => {
     columns[status] = { total: total[status] ?? 0, issues: perColumn[i].rows.map((r) => mapIssue(r, { users, types })) };
   });
-  return { columns, limit: BOARD_COLUMN_LIMIT };
+  return { sprint, columns, limit: BOARD_COLUMN_LIMIT };
 }
 
 async function buildDetail(user, row, access) {

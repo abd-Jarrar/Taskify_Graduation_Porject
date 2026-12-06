@@ -5,7 +5,8 @@ import { useAuth } from '../../auth/AuthContext.jsx';
 import { useI18n } from '../../i18n/index.jsx';
 import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
-import { Avatar, ConfirmDialog, ErrorBox, PriorityIcon, Spinner, TypeBadge } from '../ui.jsx';
+import { SprintActions, SprintDates } from './SprintParts.jsx';
+import { Avatar, ConfirmDialog, EmptyState, ErrorBox, PriorityIcon, Spinner, TypeBadge } from '../ui.jsx';
 
 const COLUMNS = ['TODO', 'IN_PROGRESS', 'DONE'];
 
@@ -15,7 +16,7 @@ const COLUMNS = ['TODO', 'IN_PROGRESS', 'DONE'];
  * The card moves at once and goes back if the server refuses. Every card also has a "move to" menu,
  * for keyboards and touch screens where dragging is awkward.
  */
-export default function BoardTab({ project, members, canCreate, canAssign, refreshKey, onOpen, onChanged }) {
+export default function BoardTab({ project, members, canCreate, canAssign, canManage, refreshKey, onOpen, onChanged, onGoBacklog }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const [search, setSearch] = useState('');
@@ -89,8 +90,30 @@ export default function BoardTab({ project, members, canCreate, canAssign, refre
   const activeFilters = q || priority || typeId || assignee || includeSubtasks;
   const clear = () => { setSearch(''); setPriority(''); setTypeId(''); setAssignee(''); setIncludeSubtasks(false); };
 
+  // With sprints the board shows only the active sprint; with none, it explains what to do.
+  if (data && !data.sprint) {
+    return (
+      <EmptyState icon="board" title={t('board.noSprint')}>
+        {canManage ? t('board.noSprintManager') : t('board.noSprintMember')}
+        {canManage && <div><button type="button" className="btn btn-primary" onClick={onGoBacklog}>{t('board.goBacklog')}</button></div>}
+      </EmptyState>
+    );
+  }
+
   return (
     <div>
+      {data?.sprint && (
+        <div className="sprint-banner">
+          <div>
+            <strong>{data.sprint.name}</strong> <SprintDates sprint={data.sprint} />
+            {data.sprint.goal && <div className="muted small">{data.sprint.goal}</div>}
+          </div>
+          <div className="sprint-side">
+            <span className="muted small">{t('sprint.progress', { done: data.sprint.doneCount, total: data.sprint.issueCount })}</span>
+            {canManage && <SprintActions projectId={project.id} sprint={data.sprint} onChanged={onChanged} onEdit={onGoBacklog} />}
+          </div>
+        </div>
+      )}
       <div className="toolbar">
         <div className="search-box">
           <Icon name="search" size={16} />

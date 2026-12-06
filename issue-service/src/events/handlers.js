@@ -20,6 +20,7 @@ async function unassignOpenInProject({ projectId, userId }) {
 
 async function deleteProjectIssues({ projectId }) {
   const { rowCount } = await query('DELETE FROM issues WHERE project_id = $1', [projectId]);
+  await query('DELETE FROM sprints WHERE project_id = $1', [projectId]);
   await query('DELETE FROM issue_counters WHERE project_id = $1', [projectId]);
   forgetProject(projectId);
   return { deleted: rowCount };

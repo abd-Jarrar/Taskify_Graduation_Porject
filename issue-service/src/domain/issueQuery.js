@@ -7,7 +7,8 @@
  *   status?: string[], priority?: string[], typeIds?: string[],
  *   assignee?: string[]   // user ids, or the words "me" and "unassigned"
  *   search?: string,      // matches title or key, case-insensitive
- *   includeSubtasks?: boolean
+ *   includeSubtasks?: boolean,
+ *   sprint?: 'none' | uuid  // 'none' = the backlog (not in any sprint), a uuid = that sprint's issues
  * }
  */
 export const SORTS = {
@@ -49,6 +50,9 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
     where.push(`(${parts.join(' OR ')})`);
   }
 
+  if (filters.sprint === 'none') where.push('i.sprint_id IS NULL');
+  else if (filters.sprint) where.push(`i.sprint_id = ${add(filters.sprint)}::uuid`);
+
   if (filters.search) {
     const p = add(`%${escapeLike(filters.search)}%`);
     where.push(`(i.title ILIKE ${p} OR i.key ILIKE ${p})`);
@@ -58,6 +62,8 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
 }
 
 export function buildOrderBy(sort = 'created', order = 'desc') {
+  // The backlog order is fixed by the spec: most important first, ties broken by the oldest.
+  if (sort === 'backlog') return `${SORTS.priority} DESC, i.created_at ASC, i.number ASC`;
   const expr = SORTS[sort] ?? SORTS.created;
   const dir = order === 'asc' ? 'ASC' : 'DESC';
   return `${expr} ${dir}, i.number ${dir}`;

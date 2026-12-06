@@ -68,7 +68,8 @@ export const listIssuesQuerySchema = z.object({
   assignee: csv(z.union([z.literal('me'), z.literal('unassigned'), uuid]), 10),
   search: z.string().trim().max(100).optional(),
   includeSubtasks: boolString,
-  sort: z.enum(['created', 'updated', 'priority', 'status', 'key']).default('created'),
+  sprint: z.union([z.literal('none'), uuid]).optional(),
+  sort: z.enum(['created', 'updated', 'priority', 'status', 'key', 'backlog']).default('created'),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 
@@ -94,4 +95,27 @@ export const commentParamSchema = keyParamSchema.extend({ commentId: uuid });
 export const listCommentsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+// ---------------------------------------------------------------- sprints
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Invalid date');
+export const sprintParamSchema = z.object({ projectId: uuid, sprintId: uuid });
+export const createSprintSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(100),
+  goal: z.string().trim().max(1000).default(''),
+  startDate: day,
+  endDate: day,
+});
+export const updateSprintSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    goal: z.string().trim().max(1000).optional(),
+    startDate: day.optional(),
+    endDate: day.optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Provide at least one field to update' });
+export const extendSprintSchema = z.object({ endDate: day, reason: z.string().trim().max(500).default('') });
+export const moveIssuesSchema = z.object({
+  issueKeys: z.array(keyParamSchema.shape.key).min(1).max(50),
+  sprintId: uuid.nullable(),
 });
