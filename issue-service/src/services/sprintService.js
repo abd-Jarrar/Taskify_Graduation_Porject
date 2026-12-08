@@ -2,6 +2,7 @@ import { pool, query } from '../db/pool.js';
 import { canManageSprints, canView } from '../domain/permissions.js';
 import { checkDates, checkExtend, todayString } from '../domain/sprintRules.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
+import { logActivity } from './activityLog.js';
 import { projectAccess } from './issueService.js';
 import { mapSprint, presentSprint as present, SPRINT_SELECT } from './sprintRead.js';
 
@@ -63,12 +64,19 @@ export async function createSprint(user, projectId, body) {
   await managerOf(user, projectId);
   const problem = checkDates(body.startDate, body.endDate);
   if (problem) throw badRequest('INVALID_DATES', problem);
-  const { rows } = await query(
-    `INSERT INTO sprints (project_id, name, goal, start_date, end_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [projectId, body.name, body.goal ?? '', body.startDate, body.endDate, user.id],
-  );
-  return present(projectId, rows[0].id);
+  const id = await inTransaction(async (client) => {
+    const { rows } = await client.query(
+      `INSERT INTO sprints (project_id, name, goal, start_date, end_date, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [projectId, body.name, body.goal ?? '', body.startDate, body.endDate, user.id],
+    );
+    await logActivity(client, {
+      projectId, actorId: user.id, action: 'SPRINT_CREATED', sprint: { id: rows[0].id, name: body.name },
+      details: { startDate: body.startDate, endDate: body.endDate },
+    });
+    return rows[0].id;
+  });
+  return present(projectId, id);
 }
 
 export async function updateSprint(user, projectId, sprintId, body) {
@@ -85,10 +93,17 @@ export async function updateSprint(user, projectId, sprintId, body) {
     const problem = checkDates(start, end);
     if (problem) throw badRequest('INVALID_DATES', problem);
   }
-  await query(
-    'UPDATE sprints SET name = $1, goal = $2, start_date = $3, end_date = $4 WHERE id = $5',
-    [body.name ?? sprint.name, body.goal ?? sprint.goal, start, end, sprint.id],
-  );
+  const name = body.name ?? sprint.name;
+  await inTransaction(async (client) => {
+    await client.query(
+      'UPDATE sprints SET name = $1, goal = $2, start_date = $3, end_date = $4 WHERE id = $5',
+      [name, body.goal ?? sprint.goal, start, end, sprint.id],
+    );
+    await logActivity(client, {
+      projectId, actorId: user.id, action: 'SPRINT_UPDATED', sprint: { id: sprint.id, name },
+      details: { fields: Object.keys(body), ...(name !== sprint.name ? { previousName: sprint.name } : {}) },
+    });
+  });
   return present(projectId, sprint.id);
 }
 
@@ -97,7 +112,10 @@ export async function deleteSprint(user, projectId, sprintId) {
   const sprint = await loadSprint(pool, projectId, sprintId);
   if (sprint.status !== 'PLANNED') throw conflict('SPRINT_NOT_PLANNED', 'Only a planned sprint can be deleted');
   // Its issues go back to the backlog through ON DELETE SET NULL.
-  await query('DELETE FROM sprints WHERE id = $1', [sprint.id]);
+  await inTransaction(async (client) => {
+    await client.query('DELETE FROM sprints WHERE id = $1', [sprint.id]);
+    await logActivity(client, { projectId, actorId: user.id, action: 'SPRINT_DELETED', sprint: { id: sprint.id, name: sprint.name } });
+  });
 }
 
 // ------------------------------------------------------------------ lifecycle
@@ -113,6 +131,9 @@ export async function startSprint(user, projectId, sprintId) {
       const { rows: n } = await client.query('SELECT COUNT(*)::int AS n FROM issues WHERE sprint_id = $1 AND parent_id IS NULL', [sprint.id]);
       if (n[0].n === 0) throw badRequest('SPRINT_EMPTY', 'Add at least one issue before starting the sprint');
       await client.query("UPDATE sprints SET status = 'ACTIVE', started_at = now() WHERE id = $1", [sprint.id]);
+      await logActivity(client, {
+        projectId, actorId: user.id, action: 'SPRINT_STARTED', sprint: { id: sprint.id, name: sprint.name }, details: { issues: n[0].n },
+      });
     });
   } catch (err) {
     // Two Managers pressing "Start" at once: the unique index lets only one win.
@@ -136,14 +157,25 @@ export async function completeSprint(user, projectId, sprintId) {
     );
     const unfinishedIds = parents.filter((p) => p.status !== 'DONE').map((p) => p.id);
     if (unfinishedIds.length) {
-      await client.query(
+      const { rows: returned } = await client.query(
         `UPDATE issues
          SET sprint_id = NULL, updated_at = now(),
              assignee_id = CASE WHEN status <> 'DONE' THEN NULL ELSE assignee_id END
-         WHERE sprint_id = $1 AND (id = ANY($2::uuid[]) OR parent_id = ANY($2::uuid[]))`,
+         WHERE sprint_id = $1 AND (id = ANY($2::uuid[]) OR parent_id = ANY($2::uuid[]))
+         RETURNING id, key`,
         [sprint.id, unfinishedIds],
       );
+      for (const r of returned.filter((x) => unfinishedIds.includes(x.id))) {
+        await logActivity(client, {
+          projectId, actorId: user.id, action: 'ISSUE_SPRINT_CHANGED', issue: r,
+          sprint: { id: sprint.id, name: sprint.name }, details: { from: sprint.name, to: null, reason: 'SPRINT_COMPLETED' },
+        });
+      }
     }
+    await logActivity(client, {
+      projectId, actorId: user.id, action: 'SPRINT_COMPLETED', sprint: { id: sprint.id, name: sprint.name },
+      details: { done: parents.length - unfinishedIds.length, unfinished: unfinishedIds.length },
+    });
     await client.query(
       "UPDATE sprints SET status = 'COMPLETED', completed_at = now(), completed_count = $2, unfinished_count = $3 WHERE id = $1",
       [sprint.id, parents.length - unfinishedIds.length, unfinishedIds.length],
@@ -163,6 +195,10 @@ export async function extendSprint(user, projectId, sprintId, { endDate, reason 
       'INSERT INTO sprint_extensions (sprint_id, from_date, to_date, reason, by_user_id) VALUES ($1, $2, $3, $4, $5)',
       [sprint.id, sprint.end_date, endDate, reason ?? '', user.id],
     );
+    await logActivity(client, {
+      projectId, actorId: user.id, action: 'SPRINT_EXTENDED', sprint: { id: sprint.id, name: sprint.name },
+      details: { from: sprint.end_date, to: endDate, reason: reason ?? '' },
+    });
   });
   return present(projectId, sprintId);
 }
@@ -174,12 +210,13 @@ export async function moveIssues(user, projectId, { issueKeys, sprintId }) {
   await managerOf(user, projectId);
   const keys = [...new Set(issueKeys)];
   return inTransaction(async (client) => {
+    let target = null;
     if (sprintId) {
-      const target = await loadSprint(client, projectId, sprintId, { lock: true });
+      target = await loadSprint(client, projectId, sprintId, { lock: true });
       if (target.status === 'COMPLETED') throw conflict('SPRINT_COMPLETED', 'A completed sprint is read-only');
     }
     const { rows } = await client.query(
-      `SELECT i.id, i.key, i.parent_id, s.status AS sprint_status
+      `SELECT i.id, i.key, i.parent_id, i.sprint_id, s.status AS sprint_status, s.name AS sprint_name
        FROM issues i LEFT JOIN sprints s ON s.id = i.sprint_id
        WHERE i.project_id = $1 AND i.key = ANY($2::text[])`,
       [projectId, keys],
@@ -190,6 +227,12 @@ export async function moveIssues(user, projectId, { issueKeys, sprintId }) {
       throw badRequest('ISSUE_IN_COMPLETED_SPRINT', 'An issue finished in a completed sprint stays there as history');
     }
     const ids = rows.map((r) => r.id);
+    for (const r of rows.filter((x) => (x.sprint_id ?? null) !== (sprintId ?? null))) {
+      await logActivity(client, {
+        projectId, actorId: user.id, action: 'ISSUE_SPRINT_CHANGED', issue: r, sprint: target ? { id: target.id, name: target.name } : null,
+        details: { from: r.sprint_name ?? null, to: target?.name ?? null },
+      });
+    }
     await client.query(
       'UPDATE issues SET sprint_id = $1, updated_at = now() WHERE id = ANY($2::uuid[]) OR parent_id = ANY($2::uuid[])',
       [sprintId ?? null, ids],

@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import * as activity from '../services/activityService.js';
 import * as comments from '../services/commentService.js';
 import * as issues from '../services/issueService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
+  activityQuerySchema,
   boardQuerySchema,
   changeStatusSchema,
   commentBodySchema,
@@ -110,4 +112,10 @@ issueRoutes.delete(
     await comments.deleteComment(req.user, req.params.key, req.params.commentId);
     res.status(204).end();
   }),
+);
+
+issueRoutes.get(
+  '/:key/activity',
+  validate({ params: keyParamSchema, query: activityQuerySchema }),
+  asyncHandler(async (req, res) => res.json(await activity.listIssueActivity(req.user, req.params.key, req.query))),
 );

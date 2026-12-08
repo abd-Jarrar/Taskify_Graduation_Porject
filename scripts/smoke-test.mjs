@@ -365,6 +365,22 @@ try {
       r = await call('GET', `/api/projects/${projectId}/issues/board?priority=URGENT`, { token: omarToken });
       check('board rejects an unknown priority (400)', r.status === 400, JSON.stringify(r));
 
+      // dashboard (sprint 1 is active here: today is its first day)
+      r = await call('GET', `/api/projects/${projectId}/dashboard`, { token: veraToken });
+      const dash = r.json;
+      const sumStatus = dash ? Object.values(dash.byStatus).reduce((a, b) => a + b, 0) : -1;
+      check('a Viewer reads the dashboard; the status counts add up to the total', r.status === 200 && sumStatus === dash.total && dash.total >= 4, JSON.stringify(dash?.byStatus));
+      check('dashboard counts by priority and assignee (unassigned included)', r.status === 200 && Object.values(dash.byPriority).reduce((a, b) => a + b, 0) === dash.total && dash.byAssignee.reduce((a, x) => a + x.total, 0) === dash.total, JSON.stringify(dash?.byAssignee?.map((x) => x.total)));
+      const notDone = cols ? cols.TODO.total + cols.IN_PROGRESS.total : -1;
+      check('dashboard shows the active sprint with its progress', r.status === 200 && dash.sprint?.id === sp1 && dash.sprint.issueCount === topKeys.length, JSON.stringify(dash?.sprint));
+      const bd = dash?.burndown;
+      check('burndown: one point per sprint day, ideal starts at the total and ends at 0', Boolean(bd) && bd.days.length === 14 && bd.days[0].day === today && bd.days[0].ideal === bd.total && bd.days[13].ideal === 0, JSON.stringify(bd?.days?.slice(0, 2)));
+      check('burndown: today counts what is not Done, future days are empty', Boolean(bd) && bd.days[0].remaining === notDone && bd.days[1].remaining === null, JSON.stringify({ today: bd?.days?.[0], notDone }));
+      check('dashboard has recent activity, newest first, at most 10', Array.isArray(dash?.recent) && dash.recent.length > 0 && dash.recent.length <= 10, String(dash?.recent?.length));
+      r = await call('GET', `/api/projects/${projectId}/dashboard`, { token: adminToken });
+      check('an admin outside the project can read the dashboard', r.status === 200, JSON.stringify(r));
+
+
       // notifications (they arrive through RabbitMQ, so they appear a moment later)
       const waitFor = async (fn, ms = 8000) => {
         const end = Date.now() + ms;
@@ -530,6 +546,45 @@ try {
       check('the Manager plans the next sprint from the returned issues', r.status === 200 && r.json?.moved === 1, JSON.stringify(r));
       r = await call('POST', `${spBase}/${sp2}/start`, { token: omarToken });
       check('the next sprint starts (the previous one is no longer active)', r.status === 200 && r.json?.status === 'ACTIVE', JSON.stringify(r.json));
+
+      // activity log and history
+      const actPath = `/api/projects/${projectId}/activity`;
+      r = await call('GET', `${actPath}?pageSize=50`, { token: veraToken });
+      const acts = r.json?.data ?? [];
+      const has = (a, f = () => true) => acts.some((x) => x.action === a && f(x));
+      check('a Viewer reads the project activity: creations, status moves and sprint lifecycle', r.status === 200 && has('ISSUE_CREATED') && has('STATUS_CHANGED') && has('SPRINT_STARTED') && has('SPRINT_COMPLETED'), JSON.stringify([...new Set(acts.map((x) => x.action))]));
+      check('the extension is logged with its dates and reason', has('SPRINT_EXTENDED', (x) => x.details?.reason === 'Needs more time' && x.details?.to === addDays(today, 17)), JSON.stringify(acts.find((x) => x.action === 'SPRINT_EXTENDED')));
+      check('a status move names who, which issue and from/to', has('STATUS_CHANGED', (x) => x.actor?.name && x.issueKey && x.details?.from && x.details?.to), JSON.stringify(acts.find((x) => x.action === 'STATUS_CHANGED')));
+      check('issues returned by completing the sprint are logged', has('ISSUE_SPRINT_CHANGED', (x) => x.details?.reason === 'SPRINT_COMPLETED' && x.details?.to === null), JSON.stringify(acts.find((x) => x.action === 'ISSUE_SPRINT_CHANGED')));
+      check('assignments are logged with the people resolved', has('ISSUE_ASSIGNED', (x) => x.details?.to?.id === saraId), JSON.stringify(acts.find((x) => x.action === 'ISSUE_ASSIGNED')));
+      check('newest first', acts.every((x, i) => i === 0 || acts[i - 1].createdAt >= x.createdAt), 'order');
+      r = await call('GET', `${actPath}?pageSize=2`, { token: veraToken });
+      check('activity is paginated', r.status === 200 && r.json?.data?.length === 2 && r.json?.pagination?.totalPages > 1, JSON.stringify(r.json?.pagination));
+      r = await call('GET', `/api/issues/${i1}/activity`, { token: veraToken });
+      check('the history tab of an issue shows only that issue', r.status === 200 && r.json?.data?.length >= 2 && r.json.data.every((x) => x.issueKey === i1) && r.json.data.some((x) => x.action === 'ISSUE_CREATED'), JSON.stringify(r.json?.data?.map((x) => x.action)));
+      const flows = ((await call('GET', '/api/notifications', { token: saraToken })).json?.pagination?.total ?? 0) > 0;
+      if (flows) {
+        const added = await waitFor(async () => {
+          const a = await call('GET', `${actPath}?pageSize=50`, { token: omarToken });
+          return a.json?.data?.some((x) => x.action === 'MEMBER_ADDED' && x.details?.user?.id === saraId && x.details?.role === 'DEVELOPER') ? a : null;
+        });
+        check('"Omar added Sara as Developer" reached the log through RabbitMQ', Boolean(added), 'MEMBER_ADDED not found');
+      }
+
+      // admin dashboard (numbers from three services)
+      for (const path of ['/api/admin/stats', '/api/admin/stats/projects', '/api/admin/stats/issues']) {
+        r = await call('GET', path, { token: saraToken });
+        check(`a normal user cannot read ${path} (403)`, r.status === 403, JSON.stringify(r));
+      }
+      r = await call('GET', '/api/admin/stats', { token: adminToken });
+      check('admin: user numbers add up and sign-ups cover 14 days', r.status === 200 && r.json?.total === r.json?.active + r.json?.inactive && r.json?.registrationsPerDay?.length === 14 && r.json?.newLast7Days >= 1, JSON.stringify(r.json));
+      r = await call('GET', '/api/admin/stats/projects', { token: adminToken });
+      check('admin: project numbers (projects, memberships, largest)', r.status === 200 && r.json?.projects >= 1 && r.json?.memberships >= 3 && Array.isArray(r.json?.largest) && r.json.largest.length >= 1, JSON.stringify(r.json));
+      r = await call('GET', '/api/admin/stats/issues', { token: adminToken });
+      const sumIssues = r.json ? Object.values(r.json.byStatus).reduce((a, b) => a + b, 0) : -1;
+      check('admin: issue numbers (by status, sprints, created per day)', r.status === 200 && sumIssues === r.json?.issues && r.json?.sprints?.ACTIVE >= 1 && r.json?.createdPerDay?.length === 14 && r.json.createdPerDay[13].n >= 1, JSON.stringify(r.json));
+      r = await call('GET', '/api/admin/stats');
+      check('admin numbers need a token (401)', r.status === 401, JSON.stringify(r));
 
       // delete
       r = await call('DELETE', `/api/issues/${i1}`, { token: saraToken });

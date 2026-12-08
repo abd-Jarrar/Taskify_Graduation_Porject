@@ -24,7 +24,7 @@ export default function Layout({ children }) {
         <Link to="/" className="brand" aria-label="Mini Jira"><Logo size={30} /></Link>
         <nav className="topnav">
           <NavLink to="/" end><Icon name="folder" size={16} />{t('nav.projects')}</NavLink>
-          {user?.globalRole === 'ADMIN' && <NavLink to="/admin/users"><Icon name="shield" size={16} />{t('nav.admin')}</NavLink>}
+          {user?.globalRole === 'ADMIN' && <NavLink to="/admin"><Icon name="shield" size={16} />{t('nav.admin')}</NavLink>}
         </nav>
         <div className="topbar-end">
           <LanguageSwitch />

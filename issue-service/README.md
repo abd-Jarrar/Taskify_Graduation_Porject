@@ -116,3 +116,17 @@ Everything below is under `/projects/:projectId/sprints`; anyone who can see the
 - `GET /projects/:projectId/issues/board` now returns `{ sprint, columns }` and shows only the active sprint (`sprint: null` and empty columns when none).
 - A sprint is "overdue" when it is active and its end date has passed (no automatic completion).
 - New issues start in the backlog; a new subtask joins its parent's sprint.
+
+## Activity log and dashboard
+
+Table `activity` (migration `005_activity.sql`): one row per action, written in the same transaction as the action. Actions: `ISSUE_CREATED`, `ISSUE_UPDATED`, `ISSUE_ASSIGNED`, `STATUS_CHANGED`, `ISSUE_DELETED`, `ISSUE_SPRINT_CHANGED`, `SPRINT_CREATED/UPDATED/DELETED/STARTED/COMPLETED/EXTENDED`, `MEMBER_ADDED`, `MEMBER_REMOVED`.
+Member events come from the Project Service through RabbitMQ (the row carries the event id, so a redelivery adds nothing). Edits record which fields changed, never the long text.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/projects/:projectId/activity?page&pageSize` | Project feed, newest first (any member; an admin may read) |
+| GET | `/issues/:key/activity?page&pageSize` | History of one issue |
+| GET | `/projects/:projectId/dashboard` | Counts by status, priority, assignee; backlog size; active sprint and burndown; the 10 latest activities |
+
+- Counts by status, priority and assignee include subtasks. Sprint progress and burndown count top-level issues, like the sprint counts.
+- Burndown (no story points): for each day of the active sprint, the issues not Done at the end of that day, rebuilt from the logged status moves (UTC days); the ideal line runs straight from the total to 0 over the sprint's current dates, so it is recalculated after an extension. It uses the issues that are in the sprint now (an issue added late counts from day one).

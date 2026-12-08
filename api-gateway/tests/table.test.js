@@ -26,6 +26,11 @@ test('issues under a project go to the issue service, the rest of /projects to t
   assert.equal(matchRoute('/projects/abc/members').service, 'project');
   assert.equal(matchRoute('/projects/abc/issues').service, 'issue');
   assert.equal(matchRoute('/projects/abc/sprints').service, 'issue');
+  assert.equal(matchRoute('/projects/abc/dashboard').service, 'issue');
+  assert.equal(matchRoute('/admin/stats/projects').service, 'project');
+  assert.equal(matchRoute('/admin/stats/issues').service, 'issue');
+  assert.equal(matchRoute('/admin/stats').service, 'identity');
+  assert.equal(matchRoute('/projects/abc/activity').service, 'issue');
   assert.equal(matchRoute('/projects/abc/sprints/xyz/start').service, 'issue');
   assert.equal(matchRoute('/projects/abc/issues/PRJ-1/subtasks').service, 'issue');
   assert.equal(matchRoute('/issues/PRJ-1').service, 'issue');

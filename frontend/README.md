@@ -39,3 +39,7 @@ to the gateway, so no CORS setup is needed.
 - Tokens are kept in `localStorage`; fine for this project, but any injected script could read them. React escapes all text, and the app never renders raw HTML.
 - Dates and numbers use Latin digits in Arabic on purpose (so keys like WEB-12 read the same in both languages).
 - A production build (`npm run build`, output in `dist/`) must be served from the same origin as `/api`, or set `VITE_API_URL` and the gateway's `CORS_ORIGIN`.
+
+## Dashboard, Activity and History
+
+Project tabs: **Dashboard** (counts, sprint progress, burndown, recent activity), **Activity** (the whole project feed) and a **History** section in the issue window. Entry sentences are built in `src/lib/activityText.js` from the action and its details, so both languages stay in sync (tests check every action in English and Arabic).

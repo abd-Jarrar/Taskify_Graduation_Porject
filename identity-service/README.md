@@ -100,3 +100,7 @@ tests/         unit tests (node:test)
 
 ## Possible next steps
 RS256 + JWKS instead of a shared secret, email verification and password reset by email, an OpenAPI/Swagger page, integration tests with a test database.
+
+## Admin numbers
+
+`GET /admin/stats` (admin only): users total / active / deactivated / admins, sign-ups in the last 7 days, and sign-ups per day for the last 14 days. The admin dashboard also reads `GET /admin/stats/projects` (Project Service) and `GET /admin/stats/issues` (Issue Service); the gateway routes those two paths to their services, for global admins only, and each service checks the role again.

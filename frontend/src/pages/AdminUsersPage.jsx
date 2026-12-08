@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { del, get, patch, post } from '../api/client.js';
 import { useDebounced, useLoad } from '../api/hooks.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import AdminTabs from '../components/AdminTabs.jsx';
 import Icon from '../components/Icon.jsx';
 import { ConfirmDialog, ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner, UserChip } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
@@ -110,6 +111,7 @@ export default function AdminUsersPage() {
         <h1>{t('admin.users')}</h1>
         <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>{t('admin.createUser')}</button>
       </div>
+      <AdminTabs />
       <div className="toolbar">
         <div className="search-box">
           <Icon name="search" size={16} />

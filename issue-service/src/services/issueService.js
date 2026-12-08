@@ -21,6 +21,7 @@ import {
   permissionsFor,
 } from '../domain/permissions.js';
 import { publish } from '../events/publisher.js';
+import { diffIssue, logActivity } from './activityLog.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { resolveUsers } from './identityClient.js';
 import { getIssueTypes, getMembership } from './projectClient.js';
@@ -144,6 +145,10 @@ export async function createIssue(user, projectId, body) {
       priority: body.priority, status: body.status, assigneeId, reporterId: user.id,
     });
     await announceAssigned(created, assigneeId, user.id, client);
+    await logActivity(client, {
+      projectId, actorId: user.id, action: 'ISSUE_CREATED', issue: created,
+      details: { title: created.title, ...(assigneeId ? { assigneeId } : {}) },
+    });
     return created;
   });
   return buildDetail(user, row, access);
@@ -172,6 +177,10 @@ export async function createSubtask(user, parentKey, body) {
       sprintId: await inheritableSprint(client, parent),
     });
     await announceAssigned(created, assigneeId, user.id, client);
+    await logActivity(client, {
+      projectId: parent.project_id, actorId: user.id, action: 'ISSUE_CREATED', issue: created,
+      details: { title: created.title, parentKey: parent.key, ...(assigneeId ? { assigneeId } : {}) },
+    });
     return created;
   });
   return buildDetail(user, row, access);
@@ -321,6 +330,16 @@ export async function updateIssue(user, key, body) {
       params,
     );
     if (newAssignee && newAssignee !== row.assignee_id) await announceAssigned(rows[0], newAssignee, user.id, client);
+    const { changes, assigneeChanged } = diffIssue(row, body, { assigneeId: newAssignee });
+    if (Object.keys(changes).length) {
+      await logActivity(client, { projectId: row.project_id, actorId: user.id, action: 'ISSUE_UPDATED', issue: row, details: { changes } });
+    }
+    if (assigneeChanged) {
+      await logActivity(client, {
+        projectId: row.project_id, actorId: user.id, action: 'ISSUE_ASSIGNED', issue: row,
+        details: { from: row.assignee_id ?? null, to: newAssignee ?? null },
+      });
+    }
     return rows[0];
   });
   return buildDetail(user, updated, access);
@@ -348,6 +367,9 @@ export async function changeStatus(user, key, { status, confirm }) {
       issueKey: row.key, projectId: row.project_id, from: row.status, to: status, changedBy: user.id,
       reporterId: row.reporter_id, assigneeId: row.assignee_id,
     }, client);
+    await logActivity(client, {
+      projectId: row.project_id, actorId: user.id, action: 'STATUS_CHANGED', issue: row, details: { from: row.status, to: status },
+    });
     return rows[0];
   });
   return buildDetail(user, updated, access);
@@ -363,5 +385,11 @@ export async function deleteIssue(user, key, { confirm }) {
   if (rows[0].n > 0 && !confirm) {
     throw conflict('HAS_SUBTASKS', `This issue has ${rows[0].n} subtask(s); deleting it deletes them too`, { subtasks: rows[0].n });
   }
-  await query('DELETE FROM issues WHERE id = $1', [row.id]); // subtasks cascade
+  await inTransaction(async (client) => {
+    await client.query('DELETE FROM issues WHERE id = $1', [row.id]); // subtasks cascade
+    await logActivity(client, {
+      projectId: row.project_id, actorId: user.id, action: 'ISSUE_DELETED', issue: row,
+      details: { title: row.title, subtasks: rows[0].n },
+    });
+  });
 }

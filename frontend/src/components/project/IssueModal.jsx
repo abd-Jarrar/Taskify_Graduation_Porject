@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '../../api/client.js';
+import { useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
+import ActivityList from './ActivityList.jsx';
 import CommentsSection from './CommentsSection.jsx';
 import { ConfirmDialog, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
 
@@ -172,6 +174,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
       )}
 
       <CommentsSection issueKey={issue.key} members={members} canComment={perms.canComment} />
+      <IssueHistory issueKey={issue.key} />
 
       {confirm?.kind === 'status' && (
         <ConfirmDialog
@@ -256,5 +259,26 @@ function EditForm({ issue, project, members, perms, onCancel, onSaved }) {
         <button className="btn btn-primary" disabled={busy}>{t('common.save')}</button>
       </div>
     </form>
+  );
+}
+
+/** The "History" section of an issue: its activity log, loaded when opened. */
+function IssueHistory({ issueKey }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const { data, error, loading, reload } = useLoad(
+    () => (open ? get(`/issues/${issueKey}/activity`, { pageSize: 50 }) : Promise.resolve(null)), [issueKey, open],
+  );
+  return (
+    <section className="comments history">
+      <h4>
+        <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {t('activity.history')} {open ? '▾' : '▸'}
+        </button>
+      </h4>
+      {open && <ErrorBox error={error} onRetry={reload} />}
+      {open && loading && !data && <Spinner />}
+      {open && data && <ActivityList items={data.data} />}
+    </section>
   );
 }

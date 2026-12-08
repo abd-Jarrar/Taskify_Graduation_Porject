@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { get } from '../api/client.js';
 import { useLoad } from '../api/hooks.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import ActivityTab from '../components/project/ActivityTab.jsx';
+import DashboardTab from '../components/project/DashboardTab.jsx';
 import BacklogTab from '../components/project/BacklogTab.jsx';
 import BoardTab from '../components/project/BoardTab.jsx';
 import Icon from '../components/Icon.jsx';
@@ -21,7 +23,7 @@ export default function ProjectPage() {
   const { user } = useAuth();
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const tab = ['board', 'backlog', 'issues', 'members', 'settings'].includes(params.get('tab')) ? params.get('tab') : 'board';
+  const tab = ['dashboard', 'board', 'backlog', 'issues', 'activity', 'members', 'settings'].includes(params.get('tab')) ? params.get('tab') : 'board';
   const issueKey = params.get('issue');
 
   const project = useLoad(() => get(`/projects/${projectId}`), [projectId]);
@@ -42,7 +44,7 @@ export default function ProjectPage() {
   const canManageMembers = isManager || isAdmin;
   const canCreate = isManager || p.myRole === 'DEVELOPER';
   const memberList = members.data?.data ?? [];
-  const tabs = [['board', 'board', t('tabs.board')], ['backlog', 'inbox', t('tabs.backlog')], ['issues', 'list', t('tabs.issues')], ['members', 'users', t('tabs.members')], ['settings', 'settings', t('tabs.settings')]];
+  const tabs = [['dashboard', 'chart', t('tabs.dashboard')], ['board', 'board', t('tabs.board')], ['backlog', 'inbox', t('tabs.backlog')], ['issues', 'list', t('tabs.issues')], ['activity', 'clock', t('tabs.activity')], ['members', 'users', t('tabs.members')], ['settings', 'settings', t('tabs.settings')]];
   const [tileBg, tileFg] = colorFor(p.key);
 
   return (
@@ -67,6 +69,8 @@ export default function ProjectPage() {
         ))}
       </div>
 
+      {tab === 'dashboard' && <DashboardTab project={p} refreshKey={refreshKey} onViewAll={() => update({ tab: 'activity' })} />}
+      {tab === 'activity' && <ActivityTab project={p} refreshKey={refreshKey} />}
       {tab === 'board' && (
         <BoardTab project={p} members={memberList} canCreate={canCreate} canAssign={isManager} canManage={isManager} refreshKey={refreshKey}
           onOpen={(key) => update({ issue: key })} onChanged={bump} onGoBacklog={() => update({ tab: 'backlog' })} />

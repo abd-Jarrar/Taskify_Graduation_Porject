@@ -4,6 +4,7 @@ import { pool } from './db/pool.js';
 import { logger } from './logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import internalRoutes from './routes/internal.routes.js';
+import adminRoutes from './routes/admin.routes.js';
 import projectsRoutes from './routes/projects.routes.js';
 
 const app = express();
@@ -37,6 +38,7 @@ app.get('/health', async (req, res) => {
 });
 
 app.use('/projects', projectsRoutes);
+app.use('/admin/stats', adminRoutes);
 app.use('/internal', internalRoutes);
 
 app.use(notFoundHandler);

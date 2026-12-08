@@ -3,6 +3,7 @@ import { authenticate, requireActiveAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import * as adminService from '../services/adminService.js';
 import * as auditService from '../services/auditService.js';
+import { userStats } from '../services/statsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   adminChangeRoleSchema,
@@ -61,6 +62,11 @@ router.delete(
     await adminService.deleteUser(req.user, req.params.id);
     res.status(204).end();
   }),
+);
+
+router.get(
+  '/stats',
+  asyncHandler(async (req, res) => res.json(await userStats())),
 );
 
 router.get(

@@ -11,11 +11,14 @@ export const RULES = [
   // Identity Service
   { name: 'auth', pattern: /^\/auth\/(register|login|refresh|logout)\/?$/, service: 'identity', public: true },
   { name: 'users', pattern: /^\/users(\/|$)/, service: 'identity' },
+  // Admin dashboard numbers come from three services (these come before the general /admin rule)
+  { name: 'admin-stats-projects', pattern: /^\/admin\/stats\/projects\/?$/, service: 'project', roles: ['ADMIN'] },
+  { name: 'admin-stats-issues', pattern: /^\/admin\/stats\/issues\/?$/, service: 'issue', roles: ['ADMIN'] },
   { name: 'admin', pattern: /^\/admin(\/|$)/, service: 'identity', roles: ['ADMIN'] },
 
   // Issue Service (must come BEFORE the generic /projects rule)
   { name: 'project-issues', pattern: /^\/projects\/[^/]+\/issues(\/|$)/, service: 'issue' },
-  { name: 'project-sprints', pattern: /^\/projects\/[^/]+\/sprints(\/|$)/, service: 'issue' },
+  { name: 'project-sprints', pattern: /^\/projects\/[^/]+\/(sprints|dashboard|activity)(\/|$)/, service: 'issue' },
 
   // Project Service (projects, members, issue types)
   { name: 'projects', pattern: /^\/projects(\/|$)/, service: 'project' },
