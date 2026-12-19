@@ -1,3 +1,5 @@
+import { useSystemSettings } from './SystemSettings.jsx';
+
 /** The Mini Jira mark: three board columns on an indigo tile. */
 export function LogoMark({ size = 32 }) {
   return (
@@ -17,10 +19,11 @@ export function LogoMark({ size = 32 }) {
 }
 
 export default function Logo({ size = 30 }) {
+  const { systemName } = useSystemSettings();
   return (
     <span className="logo">
       <LogoMark size={size} />
-      <span className="logo-text">Mini Jira</span>
+      <span className="logo-text" dir="auto">{systemName}</span>
     </span>
   );
 }

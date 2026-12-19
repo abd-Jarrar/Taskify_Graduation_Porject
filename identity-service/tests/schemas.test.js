@@ -6,6 +6,7 @@ import {
   idsQuerySchema,
   registerSchema,
   updateProfileSchema,
+  updateSettingsSchema,
 } from '../src/validation/schemas.js';
 
 test('register: trims name and lowercases email', () => {
@@ -49,6 +50,14 @@ test('ids query: splits, dedupes and validates uuids', () => {
   const r = idsQuerySchema.parse({ ids: `${a}, ${a}` });
   assert.deepEqual(r.ids, [a]);
   assert.throws(() => idsQuerySchema.parse({ ids: 'not-a-uuid' }));
+});
+
+test('system settings: partial update, limits, and no unknown fields', () => {
+  assert.deepEqual(updateSettingsSchema.parse({ systemName: '  Taskify ' }), { systemName: 'Taskify' });
+  assert.deepEqual(updateSettingsSchema.parse({ allowRegistration: false, maxSprintDays: 14 }), { allowRegistration: false, maxSprintDays: 14 });
+  for (const bad of [{}, { unknown: 1 }, { systemName: ' ' }, { systemName: 'x'.repeat(41) }, { allowRegistration: 'no' }, { maxSprintDays: 0 }, { maxSprintDays: 91 }, { maxSprintDays: 7.5 }]) {
+    assert.throws(() => updateSettingsSchema.parse(bad), undefined, JSON.stringify(bad));
+  }
 });
 
 test('audit log query: defaults, known actions only, uuid actorId', () => {

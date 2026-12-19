@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
 import { pool, query } from '../db/pool.js';
 import { AppError } from '../utils/errors.js';
+import { getSettings } from './settingsService.js';
 import { toUser } from '../utils/mappers.js';
 import { generateRefreshToken, hashToken, signAccessToken } from '../utils/tokens.js';
 
@@ -31,6 +32,9 @@ export async function revokeAllTokens(userId, db = pool) {
 }
 
 export async function register({ name, email, password }) {
+  // Only self-registration is affected: an admin can still create accounts.
+  const { allowRegistration } = await getSettings();
+  if (!allowRegistration) throw new AppError(403, 'REGISTRATION_CLOSED', 'Sign-up is closed. Ask an administrator for an account');
   const hash = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
   let user;
   try {

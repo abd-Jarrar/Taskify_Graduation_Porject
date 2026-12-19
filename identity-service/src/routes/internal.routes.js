@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireInternalKey } from '../middleware/auth.js';
 import { internalLimiter } from '../middleware/rateLimit.js';
 import { validate } from '../middleware/validate.js';
+import { getSettings } from '../services/settingsService.js';
 import * as userService from '../services/userService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { toUserSummary } from '../utils/mappers.js';
@@ -32,5 +33,8 @@ router.get(
     res.json({ data: rows.map(toUserSummary) });
   }),
 );
+
+// System settings, for services that apply one of them (Issue Service: maxSprintDays).
+router.get('/settings', asyncHandler(async (req, res) => res.json(await getSettings())));
 
 export default router;

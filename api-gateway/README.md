@@ -36,6 +36,7 @@ Client calls `/api/<path>`; the service receives `/<path>`.
 |---|---|---|
 | `POST /api/auth/register`, `login`, `refresh`, `logout` | identity | public |
 | `/api/users/**` | identity | any logged-in user |
+| `GET /api/settings` | identity | public |
 | `/api/admin/**` | identity | ADMIN only |
 | `/api/projects/:id/issues/**` | issue | logged in |
 | `/api/projects/**` (projects, members, issue types) | project | logged in |

@@ -7,6 +7,7 @@ export const AUDIT_ACTIONS = [
   'USER_ACTIVATED',
   'PASSWORD_RESET',
   'USER_DELETED',
+  'SETTINGS_UPDATED',
 ];
 
 /**

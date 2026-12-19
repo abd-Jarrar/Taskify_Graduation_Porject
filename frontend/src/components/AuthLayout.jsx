@@ -2,10 +2,12 @@ import { useI18n } from '../i18n/index.jsx';
 import Icon from './Icon.jsx';
 import { LanguageSwitch } from './Layout.jsx';
 import Logo from './Logo.jsx';
+import { useSystemSettings } from './SystemSettings.jsx';
 
 /** Split screen for login and sign up: brand panel on one side, the form on the other. */
 export default function AuthLayout({ title, subtitle, children }) {
   const { t } = useI18n();
+  const { systemName } = useSystemSettings();
   const features = [
     ['board', t('auth.feat1')],
     ['users', t('auth.feat2')],
@@ -24,7 +26,7 @@ export default function AuthLayout({ title, subtitle, children }) {
             ))}
           </ul>
         </div>
-        <small>© Mini Jira</small>
+        <small>© {systemName}</small>
       </aside>
       <section className="auth-form-side">
         <div className="auth-lang"><LanguageSwitch /></div>

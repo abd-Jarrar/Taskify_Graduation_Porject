@@ -104,7 +104,7 @@ Everything below is under `/projects/:projectId/sprints`; anyone who can see the
 | Method | Path | What |
 |---|---|---|
 | GET | `/` | Active, planned, then past sprints (newest first), with live counts |
-| POST | `/` | Create `{name, goal?, startDate, endDate}` (max 28 days) |
+| POST | `/` | Create `{name, goal?, startDate, endDate}` (longest allowed: the system setting `maxSprintDays`, default 28; extending is not limited by it) |
 | PATCH | `/:sprintId` | Edit name/goal; dates only while Planned |
 | DELETE | `/:sprintId` | Planned only; its issues return to the backlog |
 | POST | `/move` | `{issueKeys, sprintId \| null}` plan: move top-level issues (subtasks follow) into a sprint or back to the backlog |

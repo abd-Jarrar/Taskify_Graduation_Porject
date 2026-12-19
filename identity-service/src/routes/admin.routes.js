@@ -3,6 +3,7 @@ import { authenticate, requireActiveAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import * as adminService from '../services/adminService.js';
 import * as auditService from '../services/auditService.js';
+import { getSettings, updateSettings } from '../services/settingsService.js';
 import { userStats } from '../services/statsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
@@ -13,6 +14,7 @@ import {
   adminResetPasswordSchema,
   adminSetStatusSchema,
   idParamSchema,
+  updateSettingsSchema,
 } from '../validation/schemas.js';
 
 const router = Router();
@@ -67,6 +69,17 @@ router.delete(
 router.get(
   '/stats',
   asyncHandler(async (req, res) => res.json(await userStats())),
+);
+
+router.get(
+  '/settings',
+  asyncHandler(async (req, res) => res.json(await getSettings())),
+);
+
+router.patch(
+  '/settings',
+  validate({ body: updateSettingsSchema }),
+  asyncHandler(async (req, res) => res.json(await updateSettings(req.user, req.body))),
 );
 
 router.get(
