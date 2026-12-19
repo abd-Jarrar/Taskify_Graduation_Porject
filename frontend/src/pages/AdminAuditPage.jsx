@@ -5,9 +5,9 @@ import AdminTabs from '../components/AdminTabs.jsx';
 import { EmptyState, ErrorBox, Pagination, Spinner } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
-const ACTIONS = ['USER_CREATED', 'ROLE_CHANGED', 'USER_DEACTIVATED', 'USER_ACTIVATED', 'PASSWORD_RESET', 'USER_DELETED'];
+const ACTIONS = ['USER_CREATED', 'ROLE_CHANGED', 'USER_DEACTIVATED', 'USER_ACTIVATED', 'PASSWORD_RESET', 'USER_DELETED', 'SETTINGS_UPDATED'];
 
-/** Everything an admin did to accounts, newest first. Written by the Identity Service in the same transaction as the change. */
+/** Everything an admin did to accounts and system settings, newest first. Written by the Identity Service in the same transaction as the change. */
 export default function AdminAuditPage() {
   const { t, formatDate } = useI18n();
   const [action, setAction] = useState('');
@@ -17,6 +17,7 @@ export default function AdminAuditPage() {
   const detail = (e) => {
     const d = e.details ?? {};
     if (e.action === 'ROLE_CHANGED') return `${d.from} → ${d.to}`;
+    if (e.action === 'SETTINGS_UPDATED') return Object.entries(d).map(([k, v]) => `${k}: ${v.from} → ${v.to}`).join(', ');
     return Object.entries(d).map(([k, v]) => `${k}: ${v}`).join(', ');
   };
 

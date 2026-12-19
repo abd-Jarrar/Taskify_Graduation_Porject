@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
+import { useSystemSettings } from '../components/SystemSettings.jsx';
 import { ErrorBox, Field } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
 export default function RegisterPage() {
   const { register } = useAuth();
+  const { allowRegistration } = useSystemSettings();
   const { t } = useI18n();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '', password: '' });
@@ -26,6 +28,14 @@ export default function RegisterPage() {
       setBusy(false);
     }
   };
+
+  if (!allowRegistration) {
+    return (
+      <AuthLayout title={t('auth.registerTitle')} subtitle={t('err.REGISTRATION_CLOSED')}>
+        <p className="auth-alt">{t('auth.haveAccount')} <Link to="/login">{t('auth.login')}</Link></p>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout title={t('auth.registerTitle')} subtitle={t('auth.registerSub')}>

@@ -1,7 +1,7 @@
 # Mini Jira - Identity Service
 
 Authentication, user profiles and admin user management for the Mini Jira microservices project.
-Owns the `users`, `refresh_tokens` and `admin_audit_log` tables. Other services never touch this database; they use the `/internal` API.
+Owns the `users`, `refresh_tokens`, `admin_audit_log` and `system_settings` tables. Other services never touch this database; they use the `/internal` API.
 
 **Stack:** Node.js 20+ (ESM), Express 4, PostgreSQL 14+, JWT (HS256), bcrypt, zod.
 
@@ -36,6 +36,11 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 
 `tokens` = `{ accessToken, refreshToken, tokenType, expiresIn }`. Send `Authorization: Bearer <accessToken>`.
 
+With `allowRegistration` off, `/auth/register` answers 403 `REGISTRATION_CLOSED`; admins can still create accounts.
+
+### System settings (public, read-only)
+`GET /settings` returns `{ systemName, allowRegistration, maxSprintDays }`. The login page needs it before sign-in, so nothing secret belongs there.
+
 ### Current user (needs access token)
 | Method | Path | Notes |
 |---|---|---|
@@ -54,7 +59,8 @@ Errors always look like `{ "error": { "code": "...", "message": "...", "details"
 | PATCH | `/admin/users/:id/status` | `{ isActive }`. Deactivating revokes all sessions |
 | POST | `/admin/users/:id/reset-password` | `{ newPassword }`, 204 |
 | DELETE | `/admin/users/:id` | 204 |
-| GET | `/admin/audit-log?page&pageSize&action&actorId` | Who did what to whom: `USER_CREATED`, `ROLE_CHANGED`, `USER_DEACTIVATED`, `USER_ACTIVATED`, `PASSWORD_RESET`, `USER_DELETED`. Newest first |
+| GET, PATCH | `/admin/settings` | System settings: `{ systemName?, allowRegistration?, maxSprintDays? }` (2-40 characters, boolean, 1-90). Each change is in the audit log |
+| GET | `/admin/audit-log?page&pageSize&action&actorId` | Who did what to whom: `USER_CREATED`, `ROLE_CHANGED`, `USER_DEACTIVATED`, `USER_ACTIVATED`, `PASSWORD_RESET`, `USER_DELETED`, `SETTINGS_UPDATED`. Newest first |
 
 An admin cannot change the role/status of, or delete, their own account, so the last admin can never be removed.
 Every admin action and its audit entry are saved in one transaction. `/admin/*` checks the database (not the token) for the caller's current role and active status, so a demoted or deactivated admin loses access immediately.
@@ -66,6 +72,8 @@ Every admin action and its audit entry are saved in one transaction. `/admin/*` 
 | GET | `/internal/users?ids=a,b,c` | Any service, resolve ids to name/avatar (max 100) |
 
 Do **not** expose `/internal` through the API Gateway. The Project Service must verify that the caller is a Manager/Admin before using the lookup.
+
+`GET /internal/settings` returns the system settings; the Issue Service reads `maxSprintDays` from it.
 
 ### Other
 `GET /health` - liveness + DB check. `GET /uploads/avatars/<file>` - avatar images.

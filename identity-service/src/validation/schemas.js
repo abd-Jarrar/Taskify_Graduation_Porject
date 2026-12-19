@@ -12,7 +12,7 @@ const password = z
 
 const name = z.string().trim().min(2, 'Name must be at least 2 characters').max(100);
 const role = z.enum(['ADMIN', 'MEMBER']);
-const auditActions = ['USER_CREATED', 'ROLE_CHANGED', 'USER_DEACTIVATED', 'USER_ACTIVATED', 'PASSWORD_RESET', 'USER_DELETED'];
+const auditActions = ['USER_CREATED', 'ROLE_CHANGED', 'USER_DEACTIVATED', 'USER_ACTIVATED', 'PASSWORD_RESET', 'USER_DELETED', 'SETTINGS_UPDATED'];
 
 export const registerSchema = z.object({ name, email, password });
 
@@ -54,6 +54,14 @@ export const adminListUsersQuerySchema = z.object({
 export const adminChangeRoleSchema = z.object({ role });
 export const adminSetStatusSchema = z.object({ isActive: z.boolean() });
 export const adminResetPasswordSchema = z.object({ newPassword: password });
+
+export const updateSettingsSchema = z
+  .object({
+    systemName: z.string().trim().min(2, 'The name must be at least 2 characters').max(40).optional(),
+    allowRegistration: z.boolean().optional(),
+    maxSprintDays: z.number().int().min(1).max(90).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Provide at least one setting to update' });
 
 export const lookupQuerySchema = z.object({ email });
 

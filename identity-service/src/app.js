@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import adminRoutes from './routes/admin.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import internalRoutes from './routes/internal.routes.js';
+import settingsRoutes from './routes/settings.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import { logger } from './logger.js';
 
@@ -45,6 +46,7 @@ app.use('/uploads', express.static(config.uploadDir, { maxAge: '1d', index: fals
 
 app.use('/auth', authRoutes);
 app.use('/users', usersRoutes);
+app.use('/settings', settingsRoutes);
 app.use('/admin', adminRoutes);
 app.use('/internal', internalRoutes);
 

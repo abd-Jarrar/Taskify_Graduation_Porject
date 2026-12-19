@@ -3,6 +3,7 @@ import { canManageSprints, canView } from '../domain/permissions.js';
 import { checkDates, checkExtend, todayString } from '../domain/sprintRules.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { logActivity } from './activityLog.js';
+import { getMaxSprintDays } from './identityClient.js';
 import { projectAccess } from './issueService.js';
 import { mapSprint, presentSprint as present, SPRINT_SELECT } from './sprintRead.js';
 
@@ -62,7 +63,7 @@ export async function listSprints(user, projectId) {
 
 export async function createSprint(user, projectId, body) {
   await managerOf(user, projectId);
-  const problem = checkDates(body.startDate, body.endDate);
+  const problem = checkDates(body.startDate, body.endDate, await getMaxSprintDays());
   if (problem) throw badRequest('INVALID_DATES', problem);
   const id = await inTransaction(async (client) => {
     const { rows } = await client.query(
@@ -89,8 +90,9 @@ export async function updateSprint(user, projectId, sprintId, body) {
   }
   const start = body.startDate ?? sprint.start_date;
   const end = body.endDate ?? sprint.end_date;
-  if (touchesDates) {
-    const problem = checkDates(start, end);
+  // Unchanged dates are not checked again: a sprint planned before the limit was lowered can still be renamed.
+  if (start !== sprint.start_date || end !== sprint.end_date) {
+    const problem = checkDates(start, end, await getMaxSprintDays());
     if (problem) throw badRequest('INVALID_DATES', problem);
   }
   const name = body.name ?? sprint.name;

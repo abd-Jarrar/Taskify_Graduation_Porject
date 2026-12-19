@@ -9,6 +9,7 @@ export default function AdminTabs() {
       <NavLink to="/admin" end className={({ isActive }) => `tab ${isActive ? 'on' : ''}`}>{t('admin.dashboard')}</NavLink>
       <NavLink to="/admin/users" className={({ isActive }) => `tab ${isActive ? 'on' : ''}`}>{t('admin.users')}</NavLink>
       <NavLink to="/admin/audit" className={({ isActive }) => `tab ${isActive ? 'on' : ''}`}>{t('admin.audit')}</NavLink>
+      <NavLink to="/admin/settings" className={({ isActive }) => `tab ${isActive ? 'on' : ''}`}>{t('admin.settings')}</NavLink>
     </div>
   );
 }

@@ -20,6 +20,14 @@ test('identity routes', () => {
   assert.deepEqual(admin.roles, ['ADMIN']);
 });
 
+test('system settings: reading is public, changing is for admins', () => {
+  assert.equal(matchRoute('/settings').service, 'identity');
+  assert.equal(matchRoute('/settings').public, true);
+  assert.equal(matchRoute('/settings/anything'), null);
+  assert.equal(matchRoute('/admin/settings').service, 'identity');
+  assert.deepEqual(matchRoute('/admin/settings').roles, ['ADMIN']);
+});
+
 test('issues under a project go to the issue service, the rest of /projects to the project service', () => {
   assert.equal(matchRoute('/projects').service, 'project');
   assert.equal(matchRoute('/projects/abc').service, 'project');

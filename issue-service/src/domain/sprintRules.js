@@ -2,16 +2,17 @@
  * Sprint rules (pure logic, no database). Dates are 'YYYY-MM-DD' strings, compared as text
  * (that order equals calendar order), so no time zone can shift a day.
  */
-export const MAX_SPRINT_DAYS = 28;
+// Used only until the real value (system setting maxSprintDays) could be read once from Identity.
+export const DEFAULT_MAX_SPRINT_DAYS = 28;
 
 const toDay = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
 export const daysBetween = (from, to) => Math.round((toDay(to) - toDay(from)) / 86_400_000);
 export const todayString = (now = new Date()) => now.toISOString().slice(0, 10);
 
 /** @returns {string|null} an error message, or null when the dates are fine for a new or planned sprint */
-export function checkDates(start, end) {
+export function checkDates(start, end, maxDays = DEFAULT_MAX_SPRINT_DAYS) {
   if (end < start) return 'The end date cannot be before the start date';
-  if (daysBetween(start, end) + 1 > MAX_SPRINT_DAYS) return `A sprint can last at most ${MAX_SPRINT_DAYS} days`;
+  if (daysBetween(start, end) + 1 > maxDays) return `A sprint can last at most ${maxDays} days`;
   return null;
 }
 

@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/index.jsx';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
 import NotificationBell from './NotificationBell.jsx';
+import { useSystemSettings } from './SystemSettings.jsx';
 import { Avatar } from './ui.jsx';
 
 export function LanguageSwitch() {
@@ -17,11 +18,12 @@ export function LanguageSwitch() {
 
 export default function Layout({ children }) {
   const { user, logout } = useAuth();
+  const { systemName } = useSystemSettings();
   const { t } = useI18n();
   return (
     <>
       <header className="topbar">
-        <Link to="/" className="brand" aria-label="Mini Jira"><Logo size={30} /></Link>
+        <Link to="/" className="brand" aria-label={systemName}><Logo size={30} /></Link>
         <nav className="topnav">
           <NavLink to="/" end><Icon name="folder" size={16} />{t('nav.projects')}</NavLink>
           {user?.globalRole === 'ADMIN' && <NavLink to="/admin"><Icon name="shield" size={16} />{t('nav.admin')}</NavLink>}

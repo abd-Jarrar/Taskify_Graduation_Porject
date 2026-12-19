@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
+import { useSystemSettings } from '../components/SystemSettings.jsx';
 import { ErrorBox, Field } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { allowRegistration } = useSystemSettings();
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -41,7 +43,7 @@ export default function LoginPage() {
         </Field>
         <button className="btn btn-primary btn-block btn-lg" disabled={busy}>{busy ? t('common.loading') : t('auth.login')}</button>
       </form>
-      <p className="auth-alt">{t('auth.noAccount')} <Link to="/register">{t('auth.register')}</Link></p>
+      {allowRegistration && <p className="auth-alt">{t('auth.noAccount')} <Link to="/register">{t('auth.register')}</Link></p>}
     </AuthLayout>
   );
 }

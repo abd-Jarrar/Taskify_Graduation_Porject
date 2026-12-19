@@ -25,6 +25,7 @@ to the gateway, so no CORS setup is needed.
 | Project > Settings | Edit name and description (Manager), delete the project by typing its key (Manager / admin) |
 | Bell | Unread count (checked every 30 s and when the window gains focus), list, mark one or all as read, click to open the issue |
 | Profile | Change name and password |
+| Settings (admin) | System name, longest sprint, whether people can sign up by themselves |
 | Users (admin) | List with filters, create, change role, deactivate / activate, reset password, delete |
 
 ## How it is organised

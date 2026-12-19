@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { del, patch, post } from '../../api/client.js';
 import { useI18n } from '../../i18n/index.jsx';
 import { addDays, formatDay, toDayString } from '../../lib/dates.js';
+import { useSystemSettings } from '../SystemSettings.jsx';
 import { ConfirmDialog, ErrorBox, Field, Modal } from '../ui.jsx';
 
 export const useDay = () => {
@@ -32,12 +33,13 @@ export function SprintStatusBadge({ status }) {
 /** Create (no `sprint`) or edit a sprint. Dates of an active sprint are locked (use Extend). */
 export function SprintFormModal({ projectId, sprint, onClose, onSaved }) {
   const { t } = useI18n();
+  const { maxSprintDays } = useSystemSettings();
   const today = toDayString();
   const [form, setForm] = useState({
     name: sprint?.name ?? '',
     goal: sprint?.goal ?? '',
     startDate: sprint?.startDate ?? today,
-    endDate: sprint?.endDate ?? addDays(today, 13),
+    endDate: sprint?.endDate ?? addDays(today, Math.min(14, maxSprintDays) - 1),
   });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ export function SprintFormModal({ projectId, sprint, onClose, onSaved }) {
         <Field label={t('sprint.goal')}><textarea value={form.goal} onChange={set('goal')} rows={3} maxLength={1000} /></Field>
         <div className="form-row">
           <Field label={t('sprint.startDate')}><input type="date" value={form.startDate} onChange={set('startDate')} required disabled={locked} /></Field>
-          <Field label={t('sprint.endDate')} hint={locked ? t('sprint.datesLocked') : t('sprint.maxDays')}>
+          <Field label={t('sprint.endDate')} hint={locked ? t('sprint.datesLocked') : t('sprint.maxDays', { n: maxSprintDays })}>
             <input type="date" value={form.endDate} onChange={set('endDate')} required disabled={locked} min={form.startDate} />
           </Field>
         </div>

@@ -16,6 +16,12 @@ test('dates: end before start and too long sprints are rejected', () => {
   assert.match(checkDates('2026-12-01', '2027-02-01'), /at most/);
 });
 
+test('dates: the limit set by the admin is used, counting both the first and the last day', () => {
+  assert.equal(checkDates('2026-12-01', '2026-12-07', 7), null);
+  assert.match(checkDates('2026-12-01', '2026-12-08', 7), /at most 7 days/);
+  assert.equal(checkDates('2026-12-01', '2027-01-29', 60), null);
+});
+
 test('overdue only for an active sprint past its end date (the end day itself is not overdue)', () => {
   const s = (status, end_date) => ({ status, end_date });
   assert.equal(isOverdue(s('ACTIVE', '2026-12-01'), '2026-12-02'), true);

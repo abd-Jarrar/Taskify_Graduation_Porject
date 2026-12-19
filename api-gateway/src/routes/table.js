@@ -10,6 +10,7 @@
 export const RULES = [
   // Identity Service
   { name: 'auth', pattern: /^\/auth\/(register|login|refresh|logout)\/?$/, service: 'identity', public: true },
+  { name: 'settings', pattern: /^\/settings\/?$/, service: 'identity', public: true }, // read-only there; changes go through /admin/settings
   { name: 'users', pattern: /^\/users(\/|$)/, service: 'identity' },
   // Admin dashboard numbers come from three services (these come before the general /admin rule)
   { name: 'admin-stats-projects', pattern: /^\/admin\/stats\/projects\/?$/, service: 'project', roles: ['ADMIN'] },

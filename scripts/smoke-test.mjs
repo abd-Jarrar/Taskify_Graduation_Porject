@@ -8,6 +8,7 @@ const BASE = process.env.GATEWAY_URL || 'http://localhost:4000';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@example.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin12345';
 
+let restoreSettings = null; // set while the system settings are changed, so a crash cannot leave them changed
 let passed = 0;
 let failed = 0;
 
@@ -586,6 +587,32 @@ try {
       r = await call('GET', '/api/admin/stats');
       check('admin numbers need a token (401)', r.status === 401, JSON.stringify(r));
 
+      // system settings (the original values are put back at the end)
+      r = await call('GET', '/api/settings');
+      const original = r.json;
+      check('system settings are readable without a token', r.status === 200 && typeof original?.systemName === 'string' && typeof original?.allowRegistration === 'boolean' && original?.maxSprintDays >= 1, JSON.stringify(r));
+      r = await call('PATCH', '/api/admin/settings', { token: saraToken, body: { systemName: 'Hacked' } });
+      check('a normal user cannot change system settings (403)', r.status === 403, JSON.stringify(r));
+      r = await call('PATCH', '/api/admin/settings', { token: adminToken, body: { maxSprintDays: 0 } });
+      check('an impossible sprint limit is refused (400)', r.status === 400, JSON.stringify(r));
+      restoreSettings = () => call('PATCH', '/api/admin/settings', { token: adminToken, body: original });
+      const changedTo = { systemName: `Smoke ${stamp}`, allowRegistration: false, maxSprintDays: original.maxSprintDays === 7 ? 8 : 7 };
+      r = await call('PATCH', '/api/admin/settings', { token: adminToken, body: changedTo });
+      check('admin changes the system settings', r.status === 200 && r.json?.systemName === changedTo.systemName, JSON.stringify(r));
+      r = await call('POST', '/api/auth/register', { body: { ...user, email: `closed+${stamp}@example.com` } });
+      check('sign-up is refused while registration is closed (403)', r.status === 403 && r.json?.error?.code === 'REGISTRATION_CLOSED', JSON.stringify(r));
+      r = await call('POST', spBase, { token: omarToken, body: { name: 'Too long', startDate: today, endDate: addDays(today, changedTo.maxSprintDays) } });
+      check('the new sprint limit applies at once (400)', r.status === 400 && r.json?.error?.code === 'INVALID_DATES', JSON.stringify(r));
+      r = await call('POST', spBase, { token: omarToken, body: { name: 'Just fits', startDate: today, endDate: addDays(today, changedTo.maxSprintDays - 1) } });
+      check('a sprint exactly at the limit is accepted', r.status === 201, JSON.stringify(r));
+      if (r.json?.id) await call('DELETE', `${spBase}/${r.json.id}`, { token: omarToken });
+      r = await call('GET', '/api/admin/audit-log?action=SETTINGS_UPDATED&pageSize=1', { token: adminToken });
+      check('the change is in the audit log with old and new values', r.json?.data?.[0]?.details?.systemName?.to === changedTo.systemName && r.json.data[0].details.systemName.from === original.systemName, JSON.stringify(r.json));
+      await restoreSettings();
+      restoreSettings = null;
+      r = await call('GET', '/api/settings');
+      check('the original settings are back', JSON.stringify(r.json) === JSON.stringify(original), JSON.stringify(r.json));
+
       // delete
       r = await call('DELETE', `/api/issues/${i1}`, { token: saraToken });
       check('a Developer cannot delete (403)', r.status === 403, JSON.stringify(r));
@@ -645,6 +672,8 @@ try {
   console.log(`\nCould not complete the run: ${err.message}`);
   console.log(`Is the gateway running at ${BASE}? Are Identity and PostgreSQL up?`);
 }
+
+if (restoreSettings) await restoreSettings().catch(() => console.log('WARNING: could not restore the system settings; check Admin > Settings'));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
