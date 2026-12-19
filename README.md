@@ -20,6 +20,7 @@ Events between services:  service --(outbox)--> RabbitMQ --> Issue Service, Noti
 | `issue-service/` | Issues, subtasks, automatic keys (PRJ-1), list filters |
 | `notification-service/` | In-app notifications (bell, unread count, mark as read), built from events |
 | `db/init-databases.sql` | Creates one database per service |
+| [`docs/erd.md`](docs/erd.md) | Database design: diagrams of all four databases |
 | `scripts/smoke-test.mjs` | End-to-end check through the gateway |
 | `docker-compose.yml` | Runs PostgreSQL + RabbitMQ + Identity + Project + Issue + Notification + Gateway |
 
