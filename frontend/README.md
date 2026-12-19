@@ -17,7 +17,7 @@ to the gateway, so no CORS setup is needed.
 | Page | What you can do |
 |---|---|
 | Login / Sign up | Register, log in; the session refreshes itself and ends cleanly when it cannot |
-| Projects | Your projects (admins can switch to all projects), search, create a project |
+| Projects | Your projects (admins can switch to all projects), search, create a project with its issue types (Task, Bug, Story and up to 10 of your own) |
 | Project > Board | Three columns (To Do / In Progress / Done). Drag a card to change its status; every card also has a "move to" menu for keyboards and touch screens. Filters: search, assignee, priority, type, subtasks. A Manager moves any card, a Developer only the cards assigned to them, a Viewer none |
 | Project > Issues | Filters (status, priority, type, assignee incl. "me" and "unassigned", search), sort, pagination, show subtasks, create an issue |
 | Issue window | Details, edit (Manager), change status (Manager or the assignee) with the "unfinished subtasks" warning, subtasks with progress, delete (Manager) with confirmation |
@@ -36,7 +36,7 @@ to the gateway, so no CORS setup is needed.
 - Look and feel: indigo theme, inline SVG icons (`components/Icon.jsx`), logo (`components/Logo.jsx`), split-screen login and sign up (`components/AuthLayout.jsx`). Styling is plain CSS (`src/styles.css`) using logical properties, so Arabic mirrors correctly without extra rules.
 
 ## Known limits (honest list)
-- Not yet: reordering cards inside a column, comments, sprints / backlog, dashboards, activity log, avatar upload, custom issue types in the create-project form.
+- Not yet: reordering cards inside a column, avatar upload.
 - Tokens are kept in `localStorage`; fine for this project, but any injected script could read them. React escapes all text, and the app never renders raw HTML.
 - Dates and numbers use Latin digits in Arabic on purpose (so keys like WEB-12 read the same in both languages).
 - A production build (`npm run build`, output in `dist/`) must be served from the same origin as `/api`, or set `VITE_API_URL` and the gateway's `CORS_ORIGIN`.
