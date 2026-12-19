@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { del, get, patch, post } from '../../api/client.js';
+import { useLoad } from '../../api/hooks.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { useI18n } from '../../i18n/index.jsx';
-import { Avatar, ConfirmDialog, ErrorBox, RoleBadge } from '../ui.jsx';
+import { Avatar, ConfirmDialog, ErrorBox, RoleBadge, Spinner } from '../ui.jsx';
 
 const ROLES = ['MANAGER', 'DEVELOPER', 'VIEWER'];
 
@@ -76,6 +77,46 @@ function AddMember({ projectId, onAdded }) {
   );
 }
 
+const SHOWN_ISSUES = 5;
+
+/** Asks before a member is removed (or leaves), naming the open issues that will lose their assignee. */
+function RemoveMemberDialog({ project, member, leaving, busy, onCancel, onConfirm }) {
+  const { t } = useI18n();
+  // Subtasks count too: the Issue Service unassigns every open issue of the person.
+  const { data, error, loading } = useLoad(
+    () => get(`/projects/${project.id}/issues`, { assignee: member.userId, status: ['TODO', 'IN_PROGRESS'], includeSubtasks: 'true', sort: 'priority', pageSize: SHOWN_ISSUES }),
+    [project.id, member.userId],
+  );
+  const total = data?.pagination.total ?? 0;
+  const label = leaving ? t('members.leave') : t('members.remove');
+
+  return (
+    <ConfirmDialog
+      danger
+      title={label}
+      message={leaving ? t('members.leaveConfirm', { project: project.name }) : t('members.removeConfirm', { name: member.user.name || '' })}
+      confirmLabel={label}
+      busy={busy || loading}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      {loading && <Spinner />}
+      {/* The count is only a warning, so failing to read it must not block the removal. */}
+      {error && <p className="muted">{t('members.openUnknown')}</p>}
+      {data && total === 0 && <p className="muted">{t('members.noOpenIssues')}</p>}
+      {data && total > 0 && (
+        <div className="alert alert-error" role="status">
+          <div>{t('members.openIssues', { n: total })}</div>
+          <ul>
+            {data.data.map((i) => <li key={i.id}><bdi>{i.key}</bdi> · <bdi>{i.title}</bdi></li>)}
+            {total > data.data.length && <li>{t('members.moreIssues', { n: total - data.data.length })}</li>}
+          </ul>
+        </div>
+      )}
+    </ConfirmDialog>
+  );
+}
+
 export default function MembersTab({ project, members, canManage, onChanged, onLeft }) {
   const { t } = useI18n();
   const { user } = useAuth();
@@ -143,11 +184,10 @@ export default function MembersTab({ project, members, canManage, onChanged, onL
         </table>
       </div>
       {confirm && (
-        <ConfirmDialog
-          danger
-          title={confirm.leaving ? t('members.leave') : t('members.remove')}
-          message={confirm.leaving ? t('members.leaveConfirm', { project: project.name }) : t('members.removeConfirm', { name: confirm.member.user.name || '' })}
-          confirmLabel={confirm.leaving ? t('members.leave') : t('members.remove')}
+        <RemoveMemberDialog
+          project={project}
+          member={confirm.member}
+          leaving={confirm.leaving}
           busy={busy}
           onCancel={() => setConfirm(null)}
           onConfirm={remove}
