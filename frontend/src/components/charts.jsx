@@ -19,6 +19,13 @@ export function BarRows({ rows, color = 'var(--chart-1)' }) {
   );
 }
 
+/** About 7 day labels under a chart. The last day always has one, so a regular label that would run into it is dropped. */
+function hasLabel(i, count) {
+  const every = Math.max(1, Math.ceil(count / 7));
+  const last = count - 1;
+  return i === last || (i % every === 0 && last - i >= every);
+}
+
 /**
  * Burndown: issues still to finish at the end of each day (solid) against the ideal pace (dashed).
  * days = [{ day, ideal, remaining | null }]. Hover or touch a day to read its values; a table view is below.
@@ -35,7 +42,6 @@ export function Burndown({ days, formatDay }) {
   const ideal = path(days.map((d, i) => ({ i, v: d.ideal })));
   const actual = path(known.map((d) => ({ i: d.i, v: d.remaining })));
   const ticks = [...new Set([0, Math.round(top / 2), top])];
-  const labelEvery = Math.max(1, Math.ceil(days.length / 7));
   const h = hover !== null ? days[hover] : null;
 
   const move = (e) => {
@@ -59,7 +65,7 @@ export function Burndown({ days, formatDay }) {
               <text x={L - 6} y={y(v) + 4} textAnchor="end" className="axis">{v}</text>
             </g>
           ))}
-          {days.map((d, i) => (i % labelEvery === 0 || i === days.length - 1) && (
+          {days.map((d, i) => hasLabel(i, days.length) && (
             <text key={d.day} x={x(i)} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>
           ))}
           <path d={ideal} className="line-ideal" fill="none" />
@@ -98,7 +104,6 @@ export function Columns({ days, formatDay, label }) {
   const slot = (W - L - R) / days.length;
   const barW = Math.min(28, slot * 0.6);
   const h = hover !== null ? days[hover] : null;
-  const labelEvery = Math.max(1, Math.ceil(days.length / 7));
   return (
     <figure className="burndown">
       <div className="chart-wrap">
@@ -116,7 +121,7 @@ export function Columns({ days, formatDay, label }) {
               <g key={d.day} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0}>
                 <rect x={L + slot * i} y={T} width={slot} height={H - T - B} fill="transparent" />
                 <rect x={cx - barW / 2} y={H - B - bh} width={barW} height={Math.max(bh, d.n ? 2 : 0)} rx="4" className={`col ${hover === i ? 'on' : ''}`} />
-                {(i % labelEvery === 0 || i === days.length - 1) && <text x={cx} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>}
+                {hasLabel(i, days.length) && <text x={cx} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>}
               </g>
             );
           })}
