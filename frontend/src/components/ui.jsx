@@ -58,12 +58,13 @@ export function Modal({ title, onClose, children, wide = false }) {
   );
 }
 
-/** A yes/no question in a dialog. `danger` makes the confirm button red. */
-export function ConfirmDialog({ title, message, confirmLabel, danger = false, busy = false, onConfirm, onCancel }) {
+/** A yes/no question in a dialog. `danger` makes the confirm button red; `children` show under the message. */
+export function ConfirmDialog({ title, message, confirmLabel, danger = false, busy = false, onConfirm, onCancel, children }) {
   const { t } = useI18n();
   return (
     <Modal title={title} onClose={onCancel}>
       <p>{message}</p>
+      {children}
       <div className="actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>{t('common.cancel')}</button>
         <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={onConfirm} disabled={busy}>

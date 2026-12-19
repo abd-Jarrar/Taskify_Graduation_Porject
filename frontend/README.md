@@ -21,7 +21,7 @@ to the gateway, so no CORS setup is needed.
 | Project > Board | Three columns (To Do / In Progress / Done). Drag a card to change its status; every card also has a "move to" menu for keyboards and touch screens. Filters: search, assignee, priority, type, subtasks. A Manager moves any card, a Developer only the cards assigned to them, a Viewer none |
 | Project > Issues | Filters (status, priority, type, assignee incl. "me" and "unassigned", search), sort, pagination, show subtasks, create an issue |
 | Issue window | Details, edit (Manager), change status (Manager or the assignee) with the "unfinished subtasks" warning, subtasks with progress, delete (Manager) with confirmation |
-| Project > Members | Add by exact email with a preview and role, change role, remove, leave |
+| Project > Members | Add by exact email with a preview and role, change role, remove, leave (with a warning listing the open issues that will become unassigned) |
 | Project > Settings | Edit name and description (Manager), delete the project by typing its key (Manager / admin) |
 | Bell | Unread count (checked every 30 s and when the window gains focus), list, mark one or all as read, click to open the issue |
 | Profile | Change name and password |
