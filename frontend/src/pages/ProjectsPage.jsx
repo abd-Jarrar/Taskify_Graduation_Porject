@@ -4,8 +4,53 @@ import { get, post } from '../api/client.js';
 import { useLoad, useDebounced } from '../api/hooks.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import Icon from '../components/Icon.jsx';
-import { colorFor, EmptyState, ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner } from '../components/ui.jsx';
+import { colorFor, EmptyState, ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner, TypeBadge } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
+import { buildTypeList, BUILT_IN_TYPES, checkTypeName, cleanTypeName, TYPE_COLORS } from '../lib/issueTypes.js';
+
+/** Which issue types the new project gets. `types` = { bug, story, custom, draft: { name, color } }. */
+function IssueTypesPicker({ types, setTypes, error, onAdd }) {
+  const { t } = useI18n();
+  const { custom, draft } = types;
+  const setDraft = (patch) => setTypes((s) => ({ ...s, draft: { ...s.draft, ...patch } }));
+  const [task, bug, story] = BUILT_IN_TYPES;
+
+  return (
+    <fieldset className="types-picker">
+      <legend className="field-label">{t('projects.types')}</legend>
+      <div className="chips">
+        <label className="check"><input type="checkbox" checked disabled /><TypeBadge type={task} /></label>
+        <label className="check"><input type="checkbox" checked={types.bug} onChange={(e) => setTypes((s) => ({ ...s, bug: e.target.checked }))} /><TypeBadge type={bug} /></label>
+        <label className="check"><input type="checkbox" checked={types.story} onChange={(e) => setTypes((s) => ({ ...s, story: e.target.checked }))} /><TypeBadge type={story} /></label>
+      </div>
+      {custom.length > 0 && (
+        <ul className="chips type-list">
+          {custom.map((x) => (
+            <li key={x.name}>
+              <TypeBadge type={x} />
+              <button type="button" className="icon-btn" onClick={() => setTypes((s) => ({ ...s, custom: s.custom.filter((y) => y.name !== x.name) }))} title={t('projects.removeType', { name: x.name })} aria-label={t('projects.removeType', { name: x.name })}><Icon name="x" size={13} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="inline-form">
+        <input
+          value={draft.name}
+          onChange={(e) => setDraft({ name: e.target.value })}
+          onKeyDown={(e) => {
+            // Enter adds the type; it must not create the project.
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onAdd(); }
+          }}
+          placeholder={t('projects.typeName')} aria-label={t('projects.typeName')} maxLength={30}
+        />
+        <input type="color" value={draft.color} onChange={(e) => setDraft({ color: e.target.value })} title={t('projects.typeColor')} aria-label={t('projects.typeColor')} />
+        <button type="button" className="btn" onClick={onAdd}>{t('projects.addType')}</button>
+      </div>
+      <ErrorBox error={error} />
+      <p className="field-hint">{t('projects.typesHint')}</p>
+    </fieldset>
+  );
+}
 
 function CreateProjectModal({ onClose }) {
   const { t } = useI18n();
@@ -14,6 +59,18 @@ function CreateProjectModal({ onClose }) {
   const [keyTouched, setKeyTouched] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [types, setTypes] = useState({ bug: true, story: true, custom: [], draft: { name: '', color: TYPE_COLORS[0] } });
+  const [typeError, setTypeError] = useState(null);
+
+  /** Moves the typed name into the list. Returns the new list, or null when the name is refused. */
+  const addType = () => {
+    const code = checkTypeName(types.draft.name, types.custom);
+    setTypeError(code ? { code } : null);
+    if (code) return null;
+    const custom = [...types.custom, { name: cleanTypeName(types.draft.name), color: types.draft.color }];
+    setTypes((s) => ({ ...s, custom, draft: { name: '', color: TYPE_COLORS[custom.length % TYPE_COLORS.length] } }));
+    return custom;
+  };
 
   // Suggest a key from the name until the user types their own.
   const suggest = (name) => name.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
@@ -24,10 +81,13 @@ function CreateProjectModal({ onClose }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    // A name typed without pressing Add still counts, so it is not silently lost.
+    const custom = types.draft.name.trim() ? addType() : types.custom;
+    if (!custom) return;
     setBusy(true);
     setError(null);
     try {
-      const p = await post('/projects', { name: form.name.trim(), key: form.key.trim(), description: form.description.trim() });
+      const p = await post('/projects', { name: form.name.trim(), key: form.key.trim(), description: form.description.trim(), issueTypes: buildTypeList({ ...types, custom }) });
       navigate(`/projects/${p.id}`);
     } catch (err) {
       setError(err);
@@ -52,7 +112,7 @@ function CreateProjectModal({ onClose }) {
         <Field label={t('projects.description')}>
           <textarea value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} maxLength={2000} rows={3} />
         </Field>
-        <p className="muted small">{t('projects.defaultTypes')}</p>
+        <IssueTypesPicker types={types} setTypes={setTypes} error={typeError} onAdd={addType} />
         <div className="actions">
           <button type="button" className="btn" onClick={onClose}>{t('common.cancel')}</button>
           <button className="btn btn-primary" disabled={busy}>{t('common.create')}</button>
