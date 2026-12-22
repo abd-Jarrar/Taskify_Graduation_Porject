@@ -23,15 +23,15 @@ Anyone who may not see a project or issue gets **404**, never 403.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| POST | `/projects/:projectId/issues` | Manager, Developer | `{ title, description?, typeId?, priority?, status?, assigneeId? }`. Defaults: type Task, priority Medium, status To Do, unassigned. Only a Manager may set `assigneeId`. The reporter is the caller |
+| POST | `/projects/:projectId/issues` | Manager, Developer | `{ title, description?, typeId?, priority?, status?, assigneeId? }`. Defaults: type Task, priority Medium, the workflow's start status, unassigned. Only a Manager may start an issue in another status. Only a Manager may set `assigneeId`. The reporter is the caller |
 | GET | `/projects/:projectId/issues` | member or admin | Paginated list (see filters) |
 | GET | `/issues/:key` | member or admin | Details: fields, `subtasks`, `progress { total, done }`, `parent`, and `permissions` for the caller (what the UI may enable) |
 | PATCH | `/issues/:key` | Manager | `{ title?, description?, priority?, typeId?, assigneeId? }`. `assigneeId: null` unassigns. A subtask's type is fixed |
-| PATCH | `/issues/:key/status` | Manager, or the assigned Developer | `{ status: TODO\|IN_PROGRESS\|DONE, confirm? }`. Finishing a parent with unfinished subtasks answers **409 `UNFINISHED_SUBTASKS`**; repeat with `confirm: true` to proceed (a warning, not a block). The parent is never completed automatically |
+| PATCH | `/issues/:key/status` | Manager, or the assigned Developer | `{ status: <key of a status of the project>, confirm? }`. A Developer may only follow an arrow of the project's workflow (**409 `TRANSITION_NOT_ALLOWED`** with `details.allowed`); a Manager may skip steps. Unknown key: 400 `UNKNOWN_STATUS`. Moving a parent to a DONE-category status with unfinished subtasks answers **409 `UNFINISHED_SUBTASKS`**; repeat with `confirm: true` to proceed (a warning, not a block). The parent is never completed automatically |
 | DELETE | `/issues/:key?confirm=true` | Manager | A parent with subtasks answers **409 `HAS_SUBTASKS`** until `confirm=true`; the subtasks are deleted with it |
-| POST | `/issues/:key/subtasks` | Manager, Developer | `{ title, description?, priority?, assigneeId? }`. Type is the project's Subtask type; status To Do |
+| POST | `/issues/:key/subtasks` | Manager, Developer | `{ title, description?, priority?, assigneeId? }`. Type is the project's Subtask type; status = the workflow's start status |
 
-**List filters** (`GET /projects/:projectId/issues`, `GET /projects/:projectId/issues/board`): `status`, `priority`, `typeId` (comma-separated, e.g. `status=TODO,DONE`),
+**List filters** (`GET /projects/:projectId/issues`, `GET /projects/:projectId/issues/board`): `status` (keys of the project's statuses), `statusCategory` (`TODO`, `IN_PROGRESS`, `DONE`), `priority`, `typeId` (comma-separated, e.g. `status=TODO,DONE`),
 `assignee` (user ids and/or `me` and `unassigned`, comma-separated), `search` (title or key), `includeSubtasks=true`
 (subtasks are hidden by default: they are not board cards), `sort` (`created`, `updated`, `priority`, `status`, `key`), `order`
 (`asc`/`desc`; for priority, `desc` = High first), `page`, `pageSize` (default 25, max 50).
@@ -52,7 +52,7 @@ Internal (header `X-Internal-API-Key`, never routed by the gateway):
 - **Assignee:** must be a member of the project, checked against the Project Service without cache.
 - **Issue types:** stored as `type_id`. A top-level issue uses a standalone type of the project; the Subtask type is only for subtasks.
 - **Subtasks:** one level; the parent must be a top-level issue of a standalone type; they have their own status and assignee; they follow their parent on delete.
-- **Caching:** a positive "is a member with role X" answer is reused for `MEMBERSHIP_CACHE_TTL_SECONDS` (default 30), so a removal or role change reaches this service within that time. Issue types are cached for an hour (they never change).
+- **Caching:** a positive "is a member with role X" answer is reused for `MEMBERSHIP_CACHE_TTL_SECONDS` (default 30), so a removal or role change reaches this service within that time. Issue types are cached for an hour (they never change). The workflow is cached for 30 seconds and dropped on `workflow.updated`; status changes always read it fresh.
 - **If Project is down** requests answer 503; **if Identity is down** responses still work with `name: null`.
 
 ## Events
@@ -76,10 +76,17 @@ src/
 tests/         unit tests (node:test)
 ```
 
+## Workflows
+Statuses belong to the project's workflow (owned by the Project Service). `issues.status` holds the status **key** and
+`issues.status_category` its category (`TODO`, `IN_PROGRESS`, `DONE`); everything that asks "is it finished?" (sprints,
+progress, burndown, open issues of a member) reads the category, so a Cancelled status counts as finished too.
+On `workflow.updated` the issues of removed statuses move to the chosen replacement and categories are refreshed (idempotent).
+Rules: `src/domain/workflowRules.js`.
+
 ## Board
-`GET /projects/:projectId/issues/board` (any member or admin) returns `{ columns: { TODO, IN_PROGRESS, DONE }, limit }`, each column
-`{ total, issues[] }` with at most 50 cards (`total` is the real count). Filters: `priority`, `typeId`, `assignee` (`me`, `unassigned`, ids),
-`search`, `includeSubtasks`. Order inside a column: High first, then most recently updated (Done: latest first). There is no manual card
+`GET /projects/:projectId/issues/board` (any member or admin) returns `{ sprint, columns: [{ status: { key, name, color, category }, total, issues[] }], limit }`:
+one column per status of the project's workflow, in its order, each with `{ total, issues[] }` with at most 50 cards (`total` is the real count). Filters: `priority`, `typeId`, `assignee` (`me`, `unassigned`, ids),
+`search`, `includeSubtasks`. Order inside a column: High first, then most recently updated (DONE-category columns: latest first). There is no manual card
 order yet. Moving a card is the normal `PATCH /issues/:key/status`, so the same rules and the "unfinished subtasks" confirmation apply.
 
 ## Comments and @mentions
@@ -119,14 +126,14 @@ Everything below is under `/projects/:projectId/sprints`; anyone who can see the
 
 ## Activity log and dashboard
 
-Table `activity` (migration `005_activity.sql`): one row per action, written in the same transaction as the action. Actions: `ISSUE_CREATED`, `ISSUE_UPDATED`, `ISSUE_ASSIGNED`, `STATUS_CHANGED`, `ISSUE_DELETED`, `ISSUE_SPRINT_CHANGED`, `SPRINT_CREATED/UPDATED/DELETED/STARTED/COMPLETED/EXTENDED`, `MEMBER_ADDED`, `MEMBER_REMOVED`.
+Table `activity` (migration `005_activity.sql`): one row per action, written in the same transaction as the action. Actions: `ISSUE_CREATED`, `ISSUE_UPDATED`, `ISSUE_ASSIGNED`, `STATUS_CHANGED`, `ISSUE_DELETED`, `ISSUE_SPRINT_CHANGED`, `SPRINT_CREATED/UPDATED/DELETED/STARTED/COMPLETED/EXTENDED`, `MEMBER_ADDED`, `MEMBER_REMOVED`, `WORKFLOW_UPDATED`. `STATUS_CHANGED` details: `{ from, to, fromName, toName, fromCategory, toCategory }`.
 Member events come from the Project Service through RabbitMQ (the row carries the event id, so a redelivery adds nothing). Edits record which fields changed, never the long text.
 
 | Method | Path | What |
 |---|---|---|
 | GET | `/projects/:projectId/activity?page&pageSize` | Project feed, newest first (any member; an admin may read) |
 | GET | `/issues/:key/activity?page&pageSize` | History of one issue |
-| GET | `/projects/:projectId/dashboard` | Counts by status, priority, assignee; backlog size; active sprint and burndown; the 10 latest activities |
+| GET | `/projects/:projectId/dashboard` | Counts by status (`byStatus: [{ status, count }]`, one per workflow status), priority, assignee; backlog size; active sprint and burndown; the 10 latest activities |
 
 - Counts by status, priority and assignee include subtasks. Sprint progress and burndown count top-level issues, like the sprint counts.
-- Burndown (no story points): for each day of the active sprint, the issues not Done at the end of that day, rebuilt from the logged status moves (UTC days); the ideal line runs straight from the total to 0 over the sprint's current dates, so it is recalculated after an extension. It uses the issues that are in the sprint now (an issue added late counts from day one).
+- Burndown (no story points): for each day of the active sprint, the issues not in a DONE-category status at the end of that day, rebuilt from the logged status moves (UTC days); the ideal line runs straight from the total to 0 over the sprint's current dates, so it is recalculated after an extension. It uses the issues that are in the sprint now (an issue added late counts from day one).

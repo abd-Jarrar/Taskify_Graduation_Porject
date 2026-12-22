@@ -324,7 +324,7 @@ try {
       r = await call('POST', `${spBase}/${sp1}/start`, { token: omarToken });
       check('an empty sprint cannot start (400)', r.status === 400 && r.json?.error?.code === 'SPRINT_EMPTY', JSON.stringify(r));
       r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: omarToken });
-      check('with no active sprint the board is empty and says so', r.status === 200 && r.json?.sprint === null && r.json?.columns?.TODO?.total === 0, JSON.stringify(r.json));
+      check('with no active sprint the board is empty and says so', r.status === 200 && r.json?.sprint === null && r.json?.columns?.length === 3 && r.json.columns.every((c) => c.total === 0), JSON.stringify(r.json));
       r = await call('GET', `${base}?sprint=none&pageSize=50&sort=backlog`, { token: omarToken });
       const topKeys = (r.json?.data ?? []).map((x) => x.key);
       check('without sprints every issue is in the backlog, most important first', r.status === 200 && topKeys.length >= 2 && r.json.data[0].priority === 'HIGH', JSON.stringify(topKeys));
@@ -351,15 +351,17 @@ try {
 
       // board
       r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: omarToken });
-      const cols = r.json?.columns;
-      const colNames = cols ? Object.keys(cols).join(',') : '';
-      check('board has the three columns', r.status === 200 && colNames === 'TODO,IN_PROGRESS,DONE', `${r.status} ${colNames}`);
-      check('every card sits in the column of its status', ['TODO', 'IN_PROGRESS', 'DONE'].every((s) => cols?.[s]?.issues.every((i) => i.status === s) && cols[s].total >= cols[s].issues.length), JSON.stringify(cols));
-      const boardTotal = cols ? cols.TODO.total + cols.IN_PROGRESS.total + cols.DONE.total : -1;
+      // One column per status of the workflow; this project kept the default one.
+      const colList = r.json?.columns ?? [];
+      const cols = Object.fromEntries(colList.map((c) => [c.status.key, c]));
+      const colNames = colList.map((c) => c.status.key).join(',');
+      check('board has one column per workflow status (default: To Do, In Progress, Done)', r.status === 200 && colNames === 'TODO,IN_PROGRESS,DONE' && colList[0].status.name === 'To Do', `${r.status} ${colNames}`);
+      check('every card sits in the column of its status', colList.every((c) => c.issues.every((i) => i.status === c.status.key) && c.total >= c.issues.length), JSON.stringify(colList));
+      const boardTotal = colList.length ? colList.reduce((a, c) => a + c.total, 0) : -1;
       r = await call('GET', `/api/projects/${projectId}/issues?pageSize=50`, { token: omarToken });
       check('board totals match the issue list (subtasks hidden in both)', boardTotal === r.json?.pagination?.total, `${boardTotal} vs ${r.json?.pagination?.total}`);
       r = await call('GET', `/api/projects/${projectId}/issues/board?assignee=me`, { token: saraToken });
-      const mine = r.json?.columns ? Object.values(r.json.columns).flatMap((c) => c.issues) : [];
+      const mine = (r.json?.columns ?? []).flatMap((c) => c.issues);
       check('board filter "assigned to me" shows only Sara\'s cards', r.status === 200 && mine.length > 0 && mine.every((i) => i.assignee?.id === saraId), JSON.stringify(mine.map((i) => i.assignee?.id)));
       r = await call('GET', `/api/projects/${projectId}/issues/board`, { token: veraToken });
       check('a Viewer can read the board', r.status === 200, JSON.stringify(r));
@@ -369,10 +371,10 @@ try {
       // dashboard (sprint 1 is active here: today is its first day)
       r = await call('GET', `/api/projects/${projectId}/dashboard`, { token: veraToken });
       const dash = r.json;
-      const sumStatus = dash ? Object.values(dash.byStatus).reduce((a, b) => a + b, 0) : -1;
+      const sumStatus = dash ? dash.byStatus.reduce((a, b) => a + b.count, 0) : -1;
       check('a Viewer reads the dashboard; the status counts add up to the total', r.status === 200 && sumStatus === dash.total && dash.total >= 4, JSON.stringify(dash?.byStatus));
       check('dashboard counts by priority and assignee (unassigned included)', r.status === 200 && Object.values(dash.byPriority).reduce((a, b) => a + b, 0) === dash.total && dash.byAssignee.reduce((a, x) => a + x.total, 0) === dash.total, JSON.stringify(dash?.byAssignee?.map((x) => x.total)));
-      const notDone = cols ? cols.TODO.total + cols.IN_PROGRESS.total : -1;
+      const notDone = colList.length ? cols.TODO.total + cols.IN_PROGRESS.total : -1;
       check('dashboard shows the active sprint with its progress', r.status === 200 && dash.sprint?.id === sp1 && dash.sprint.issueCount === topKeys.length, JSON.stringify(dash?.sprint));
       const bd = dash?.burndown;
       check('burndown: one point per sprint day, ideal starts at the total and ends at 0', Boolean(bd) && bd.days.length === 14 && bd.days[0].day === today && bd.days[0].ideal === bd.total && bd.days[13].ideal === 0, JSON.stringify(bd?.days?.slice(0, 2)));
@@ -582,8 +584,8 @@ try {
       r = await call('GET', '/api/admin/stats/projects', { token: adminToken });
       check('admin: project numbers (projects, memberships, largest)', r.status === 200 && r.json?.projects >= 1 && r.json?.memberships >= 3 && Array.isArray(r.json?.largest) && r.json.largest.length >= 1, JSON.stringify(r.json));
       r = await call('GET', '/api/admin/stats/issues', { token: adminToken });
-      const sumIssues = r.json ? Object.values(r.json.byStatus).reduce((a, b) => a + b, 0) : -1;
-      check('admin: issue numbers (by status, sprints, created per day)', r.status === 200 && sumIssues === r.json?.issues && r.json?.sprints?.ACTIVE >= 1 && r.json?.createdPerDay?.length === 14 && r.json.createdPerDay[13].n >= 1, JSON.stringify(r.json));
+      const sumIssues = r.json ? Object.values(r.json.byCategory).reduce((a, b) => a + b, 0) : -1;
+      check('admin: issue numbers (by status type, sprints, created per day)', r.status === 200 && sumIssues === r.json?.issues && r.json?.sprints?.ACTIVE >= 1 && r.json?.createdPerDay?.length === 14 && r.json.createdPerDay[13].n >= 1, JSON.stringify(r.json));
       r = await call('GET', '/api/admin/stats');
       check('admin numbers need a token (401)', r.status === 401, JSON.stringify(r));
 
@@ -631,6 +633,98 @@ try {
 
       r = await call('GET', `/api/issues/${key}-9999`, { token: omarToken });
       check('an unknown issue key gives 404', r.status === 404, JSON.stringify(r));
+
+      // ---- custom workflow: Waiting -> Processing | Checking -> Done, Processing -> Cancelled
+      {
+        const wfKey = `W${String(stamp).slice(-6)}`;
+        const workflow = {
+          statuses: [
+            { ref: 'w', name: 'Waiting', category: 'TODO', x: 40, y: 60 },
+            { ref: 'p', name: 'Processing', category: 'IN_PROGRESS', x: 280, y: 20 },
+            { ref: 'c', name: 'Checking', category: 'IN_PROGRESS', x: 280, y: 140 },
+            { ref: 'd', name: 'Done', category: 'DONE', x: 520, y: 60 },
+            { ref: 'x', name: 'Cancelled', category: 'DONE', x: 520, y: 180 },
+          ],
+          start: 'w',
+          transitions: [{ from: 'w', to: 'p' }, { from: 'w', to: 'c' }, { from: 'p', to: 'd' }, { from: 'c', to: 'd' }, { from: 'p', to: 'x' }],
+        };
+        r = await call('POST', '/api/projects', { token: omarToken, body: { name: 'Workflow Smoke', key: wfKey, workflow: { ...workflow, start: 'd' } } });
+        check('workflow: a Done status cannot be the start (400)', r.status === 400 && r.json?.error?.code === 'INVALID_START_STATUS', JSON.stringify(r));
+        r = await call('POST', '/api/projects', { token: omarToken, body: { name: 'Workflow Smoke', key: wfKey, workflow: { ...workflow, transitions: workflow.transitions.slice(0, 4) } } });
+        check('workflow: every status must be reachable from the start (400)', r.status === 400 && r.json?.error?.code === 'UNREACHABLE_STATUS', JSON.stringify(r));
+        r = await call('POST', '/api/projects', { token: omarToken, body: { name: 'Workflow Smoke', key: wfKey, workflow } });
+        const wfId = r.json?.id;
+        const wf = r.json?.workflow;
+        check(
+          'workflow: a project is created with its own statuses and arrows',
+          r.status === 201 && wf?.statuses?.map((x) => x.key).join() === 'WAITING,PROCESSING,CHECKING,DONE,CANCELLED' && wf.start === 'WAITING' && wf.transitions.length === 5,
+          JSON.stringify(wf),
+        );
+        await call('POST', `/api/projects/${wfId}/members`, { token: omarToken, body: { email: sara.email, role: 'DEVELOPER' } });
+        const wfBase = `/api/projects/${wfId}/issues`;
+
+        r = await call('POST', wfBase, { token: saraToken, body: { title: 'Flow 1' } });
+        const f1 = r.json?.key;
+        check('workflow: new issues start in the start status', r.status === 201 && r.json?.status === 'WAITING' && r.json?.statusCategory === 'TODO', JSON.stringify(r.json));
+        r = await call('POST', wfBase, { token: saraToken, body: { title: 'Flow skip', status: 'DONE' } });
+        check('workflow: a Developer cannot create an issue in another status (403)', r.status === 403, JSON.stringify(r));
+        r = await call('POST', wfBase, { token: omarToken, body: { title: 'Flow 2', assigneeId: saraId } });
+        const f2 = r.json?.key;
+        await call('PATCH', `/api/issues/${f1}`, { token: omarToken, body: { assigneeId: saraId } });
+
+        r = await call('GET', `/api/issues/${f1}`, { token: saraToken });
+        check('workflow: the issue lists where its assignee may move it', r.status === 200 && r.json?.permissions?.nextStatuses?.join() === 'PROCESSING,CHECKING', JSON.stringify(r.json?.permissions));
+        r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'DONE' } });
+        check('workflow: a Developer cannot skip Waiting -> Done (409)', r.status === 409 && r.json?.error?.code === 'TRANSITION_NOT_ALLOWED' && r.json?.error?.details?.allowed?.join() === 'PROCESSING,CHECKING', JSON.stringify(r));
+        r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'NOPE' } });
+        check('workflow: an unknown status is refused (400)', r.status === 400 && r.json?.error?.code === 'UNKNOWN_STATUS', JSON.stringify(r));
+        r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'PROCESSING' } });
+        check('workflow: a Developer follows an arrow (Waiting -> Processing)', r.status === 200 && r.json?.status === 'PROCESSING' && r.json?.permissions?.nextStatuses?.join() === 'DONE,CANCELLED', JSON.stringify(r.json));
+        r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'WAITING' } });
+        check('workflow: no arrow back from Processing to Waiting (409)', r.status === 409 && r.json?.error?.code === 'TRANSITION_NOT_ALLOWED', JSON.stringify(r));
+        r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'CANCELLED' } });
+        check('workflow: Processing -> Cancelled, which counts as finished', r.status === 200 && r.json?.status === 'CANCELLED' && r.json?.statusCategory === 'DONE', JSON.stringify(r.json));
+        r = await call('PATCH', `/api/issues/${f2}/status`, { token: omarToken, body: { status: 'DONE' } });
+        check('workflow: a Manager may skip steps (Waiting -> Done)', r.status === 200 && r.json?.status === 'DONE', JSON.stringify(r));
+
+        r = await call('GET', `${wfBase}?statusCategory=DONE`, { token: omarToken });
+        check('workflow: filtering by status type finds Done and Cancelled', r.status === 200 && r.json?.pagination?.total === 2, JSON.stringify(r.json?.pagination));
+        r = await call('GET', `/api/projects/${wfId}/dashboard`, { token: omarToken });
+        check('workflow: the dashboard counts each status of the workflow', r.status === 200 && r.json?.byStatus?.map((b) => `${b.status.key}:${b.count}`).join() === 'WAITING:0,PROCESSING:0,CHECKING:0,DONE:1,CANCELLED:1', JSON.stringify(r.json?.byStatus));
+
+        // The Manager renames Checking, drops Cancelled (its issue goes to Done) and adds Review.
+        const edited = {
+          statuses: [
+            { ref: 'WAITING', name: 'Waiting', category: 'TODO' },
+            { ref: 'PROCESSING', name: 'Processing', category: 'IN_PROGRESS' },
+            { ref: 'CHECKING', name: 'Testing', category: 'IN_PROGRESS' },
+            { ref: 'new-1', name: 'Review', category: 'IN_PROGRESS' },
+            { ref: 'DONE', name: 'Done', category: 'DONE' },
+          ],
+          start: 'WAITING',
+          transitions: [{ from: 'WAITING', to: 'PROCESSING' }, { from: 'WAITING', to: 'CHECKING' }, { from: 'PROCESSING', to: 'new-1' }, { from: 'new-1', to: 'DONE' }, { from: 'CHECKING', to: 'DONE' }],
+        };
+        r = await call('PUT', `/api/projects/${wfId}/workflow`, { token: saraToken, body: edited });
+        check('workflow: a Developer cannot change the workflow (403)', r.status === 403, JSON.stringify(r));
+        r = await call('PUT', `/api/projects/${wfId}/workflow`, { token: omarToken, body: edited });
+        check('workflow: removing a status with no replacement is refused (400)', r.status === 400 && r.json?.error?.code === 'REPLACEMENT_REQUIRED', JSON.stringify(r));
+        r = await call('PUT', `/api/projects/${wfId}/workflow`, { token: omarToken, body: { ...edited, replacements: { CANCELLED: 'DONE' } } });
+        check(
+          'workflow: the Manager edits it; renamed statuses keep their key, new ones get one',
+          r.status === 200 && r.json?.statuses?.map((x) => `${x.key}:${x.name}`).join() === 'WAITING:Waiting,PROCESSING:Processing,CHECKING:Testing,REVIEW:Review,DONE:Done',
+          JSON.stringify(r.json),
+        );
+        if (flows) {
+          const movedOver = await waitFor(async () => {
+            const g = await call('GET', `/api/issues/${f1}`, { token: omarToken });
+            return g.json?.status === 'DONE' ? g : null;
+          });
+          check('workflow: the issue of the removed status moved to its replacement', Boolean(movedOver), 'still CANCELLED');
+        }
+        r = await call('PATCH', `/api/issues/${f2}/status`, { token: omarToken, body: { status: 'CANCELLED' } });
+        check('workflow: a removed status can no longer be used (400)', r.status === 400 && r.json?.error?.code === 'UNKNOWN_STATUS', JSON.stringify(r));
+        await call('DELETE', `/api/projects/${wfId}`, { token: omarToken });
+      }
 
       await call('DELETE', `/api/admin/users/${veraId}`, { token: adminToken });
     }

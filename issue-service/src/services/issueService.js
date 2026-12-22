@@ -216,8 +216,11 @@ export async function listIssues(user, projectId, q) {
       search: q.search, includeSubtasks: q.includeSubtasks, sprint: q.sprint,
     },
   });
+  const workflow = q.status?.length || q.sort === 'status' ? await getWorkflow(projectId) : null;
+  const unknown = (q.status ?? []).filter((key) => !findStatus(workflow, key));
+  if (unknown.length) throw badRequest('UNKNOWN_STATUS', `Not a status of this project: ${unknown.join(', ')}`);
   // Sorting by status follows the workflow: by category first, then the order of the statuses on the map.
-  const statusOrder = q.sort === 'status' ? (await getWorkflow(projectId)).statuses.map((s) => s.key) : null;
+  const statusOrder = q.sort === 'status' ? workflow.statuses.map((s) => s.key) : null;
 
   const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
   const { rows } = await query(
