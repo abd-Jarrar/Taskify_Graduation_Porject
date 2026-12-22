@@ -1,5 +1,6 @@
 import { pool, query } from '../db/pool.js';
-import { BOARD_COLUMN_LIMIT, BOARD_COLUMNS, boardOrderBy, buildListFilter, buildOrderBy } from '../domain/issueQuery.js';
+import { BOARD_COLUMN_LIMIT, boardOrderBy, buildListFilter, buildOrderBy } from '../domain/issueQuery.js';
+import { canTransition, findStatus, nextStatuses, startStatus, statusOut } from '../domain/workflowRules.js';
 import {
   assertCanBeParent,
   assertStandaloneType,
@@ -24,7 +25,7 @@ import { publish } from '../events/publisher.js';
 import { diffIssue, logActivity } from './activityLog.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { resolveUsers } from './identityClient.js';
-import { getIssueTypes, getMembership } from './projectClient.js';
+import { getIssueTypes, getMembership, getWorkflow } from './projectClient.js';
 import { getActiveSprint } from './sprintRead.js';
 
 const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
@@ -76,6 +77,7 @@ function mapIssue(r, { users, types }, { description = false } = {}) {
     type: typeOut(types.find((t) => t.id === r.type_id), r.type_id),
     priority: r.priority,
     status: r.status,
+    statusCategory: r.status_category,
     assignee: r.assignee_id ? (users.get(r.assignee_id) ?? { id: r.assignee_id }) : null,
     reporter: users.get(r.reporter_id) ?? { id: r.reporter_id },
     parentKey: r.parent_key ?? null,
@@ -101,11 +103,11 @@ async function insertIssue(client, f) {
   const number = c[0].last_number;
   const { rows } = await client.query(
     `INSERT INTO issues (project_id, project_key, number, key, type_id, title, description, priority, status,
-                         assignee_id, reporter_id, parent_id, sprint_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+                         status_category, assignee_id, reporter_id, parent_id, sprint_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
     [
       f.projectId, f.projectKey, number, formatKey(f.projectKey, number), f.typeId, f.title, f.description,
-      f.priority, f.status, f.assigneeId, f.reporterId, f.parentId ?? null, f.sprintId ?? null,
+      f.priority, f.status.key, f.status.category, f.assigneeId, f.reporterId, f.parentId ?? null, f.sprintId ?? null,
     ],
   );
   return rows[0];
@@ -135,14 +137,15 @@ export async function createIssue(user, projectId, body) {
   const { access, projectKey } = await projectAccess(user, projectId);
   if (!canCreateIssue(access)) throw forbidden('FORBIDDEN', 'Your role in this project does not allow creating issues');
 
-  const types = await getIssueTypes(projectId);
+  const [types, workflow] = await Promise.all([getIssueTypes(projectId), getWorkflow(projectId, { fresh: true })]);
   const type = body.typeId ? assertStandaloneType(types, body.typeId) : defaultType(types);
+  const status = initialStatus(access, workflow, body.status);
   const assigneeId = await resolveAssignee(access, projectId, body.assigneeId);
 
   const row = await inTransaction(async (client) => {
     const created = await insertIssue(client, {
       projectId, projectKey, typeId: type.id, title: body.title, description: body.description,
-      priority: body.priority, status: body.status, assigneeId, reporterId: user.id,
+      priority: body.priority, status, assigneeId, reporterId: user.id,
     });
     await announceAssigned(created, assigneeId, user.id, client);
     await logActivity(client, {
@@ -152,6 +155,21 @@ export async function createIssue(user, projectId, body) {
     return created;
   });
   return buildDetail(user, row, access);
+}
+
+/**
+ * New issues start in the workflow's start status. A Manager (who may skip steps) can create one
+ * directly in another status of the workflow; others only in the start status.
+ */
+function initialStatus(access, workflow, requested) {
+  const start = startStatus(workflow);
+  if (!requested || requested === start.key) return start;
+  const status = findStatus(workflow, requested);
+  if (!status) throw badRequest('UNKNOWN_STATUS', `"${requested}" is not a status of this project`);
+  if (access.role !== 'MANAGER') {
+    throw forbidden('FORBIDDEN', `New issues start in "${start.name}"; only a Manager can create one in another status`);
+  }
+  return status;
 }
 
 /** A new subtask joins its parent's sprint, unless that sprint is already completed (history stays untouched). */
@@ -165,14 +183,14 @@ export async function createSubtask(user, parentKey, body) {
   const { row: parent, access } = await loadWithAccess(user, parentKey);
   if (!canCreateIssue(access)) throw forbidden('FORBIDDEN', 'Your role in this project does not allow creating subtasks');
 
-  const types = await getIssueTypes(parent.project_id);
+  const [types, workflow] = await Promise.all([getIssueTypes(parent.project_id), getWorkflow(parent.project_id, { fresh: true })]);
   assertCanBeParent(parent, types);
   const assigneeId = await resolveAssignee(access, parent.project_id, body.assigneeId);
 
   const row = await inTransaction(async (client) => {
     const created = await insertIssue(client, {
       projectId: parent.project_id, projectKey: parent.project_key, typeId: subtaskType(types).id,
-      title: body.title, description: body.description, priority: body.priority, status: 'TODO',
+      title: body.title, description: body.description, priority: body.priority, status: startStatus(workflow),
       assigneeId, reporterId: user.id, parentId: parent.id,
       sprintId: await inheritableSprint(client, parent),
     });
@@ -194,21 +212,23 @@ export async function listIssues(user, projectId, q) {
     projectId,
     userId: user.id,
     filters: {
-      status: q.status, priority: q.priority, typeIds: q.typeId, assignee: q.assignee,
+      status: q.status, statusCategory: q.statusCategory, priority: q.priority, typeIds: q.typeId, assignee: q.assignee,
       search: q.search, includeSubtasks: q.includeSubtasks, sprint: q.sprint,
     },
   });
+  // Sorting by status follows the workflow: by category first, then the order of the statuses on the map.
+  const statusOrder = q.sort === 'status' ? (await getWorkflow(projectId)).statuses.map((s) => s.key) : null;
 
   const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
   const { rows } = await query(
     `SELECT i.*, p.key AS parent_key,
             (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id) AS subtask_total,
-            (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status = 'DONE') AS subtask_done
+            (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status_category = 'DONE') AS subtask_done
      FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
      WHERE ${whereSql}
-     ORDER BY ${buildOrderBy(q.sort, q.order)}
+     ORDER BY ${buildOrderBy(q.sort, q.order, statusOrder ? `$${params.length + 3}::text[]` : null)}
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-    [...params, q.pageSize, (q.page - 1) * q.pageSize],
+    [...params, q.pageSize, (q.page - 1) * q.pageSize, ...(statusOrder ? [statusOrder] : [])],
   );
 
   const [types, users] = await Promise.all([
@@ -222,17 +242,22 @@ export async function listIssues(user, projectId, q) {
 }
 
 /**
- * The Kanban board: three columns (To Do / In Progress / Done), each with its total and at most
- * BOARD_COLUMN_LIMIT cards. Same filters as the list, except status (the columns are the status).
+ * The Kanban board: one column per status of the project's workflow, in its order, each with its total
+ * and at most BOARD_COLUMN_LIMIT cards. Same filters as the list, except status (the columns are the status).
  * Moving a card is the existing status change (PATCH /issues/:key/status), so the same rules apply.
+ * Answer: { sprint, columns: [{ status: { key, name, color, category }, total, issues }], limit }
  */
 export async function getBoard(user, projectId, q) {
   await projectAccess(user, projectId);
+  const workflow = await getWorkflow(projectId);
   // With sprints the board shows only the active sprint; without one it is empty (the client explains why).
   const sprint = await getActiveSprint(projectId);
   if (!sprint) {
-    const empty = () => ({ total: 0, issues: [] });
-    return { sprint: null, columns: { TODO: empty(), IN_PROGRESS: empty(), DONE: empty() }, limit: BOARD_COLUMN_LIMIT };
+    return {
+      sprint: null,
+      columns: workflow.statuses.map((s) => ({ status: statusOut(s), total: 0, issues: [] })),
+      limit: BOARD_COLUMN_LIMIT,
+    };
   }
   const { whereSql, params } = buildListFilter({
     projectId,
@@ -244,16 +269,16 @@ export async function getBoard(user, projectId, q) {
   const total = Object.fromEntries(counts.rows.map((r) => [r.status, r.n]));
 
   const perColumn = await Promise.all(
-    BOARD_COLUMNS.map((status) =>
+    workflow.statuses.map((status) =>
       query(
         `SELECT i.*, p.key AS parent_key,
                 (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id) AS subtask_total,
-                (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status = 'DONE') AS subtask_done
+                (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status_category = 'DONE') AS subtask_done
          FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
          WHERE ${whereSql} AND i.status = $${params.length + 1}
-         ORDER BY ${boardOrderBy(status)}
+         ORDER BY ${boardOrderBy(status.category)}
          LIMIT $${params.length + 2}`,
-        [...params, status, BOARD_COLUMN_LIMIT],
+        [...params, status.key, BOARD_COLUMN_LIMIT],
       ),
     ),
   );
@@ -263,16 +288,18 @@ export async function getBoard(user, projectId, q) {
     getIssueTypes(projectId),
     resolveUsers(allRows.flatMap((r) => [r.assignee_id, r.reporter_id])),
   ]);
-  const columns = {};
-  BOARD_COLUMNS.forEach((status, i) => {
-    columns[status] = { total: total[status] ?? 0, issues: perColumn[i].rows.map((r) => mapIssue(r, { users, types })) };
-  });
+  const columns = workflow.statuses.map((status, i) => ({
+    status: statusOut(status),
+    total: total[status.key] ?? 0,
+    issues: perColumn[i].rows.map((r) => mapIssue(r, { users, types })),
+  }));
   return { sprint, columns, limit: BOARD_COLUMN_LIMIT };
 }
 
 async function buildDetail(user, row, access) {
-  const [types, { rows: children }, parentRes, commentRes] = await Promise.all([
+  const [types, workflow, { rows: children }, parentRes, commentRes] = await Promise.all([
     getIssueTypes(row.project_id),
+    getWorkflow(row.project_id),
     query('SELECT * FROM issues WHERE parent_id = $1 ORDER BY number', [row.id]),
     row.parent_id ? query('SELECT key, title, status FROM issues WHERE id = $1', [row.parent_id]) : { rows: [] },
     query('SELECT COUNT(*)::int AS n FROM comments WHERE issue_id = $1', [row.id]),
@@ -280,6 +307,7 @@ async function buildDetail(user, row, access) {
   const users = await resolveUsers([row.assignee_id, row.reporter_id, ...children.map((c) => c.assignee_id)]);
   const ctx = { users, types };
   const parent = parentRes.rows[0];
+  const permissions = permissionsFor(access, row, user.id);
 
   return {
     ...mapIssue({ ...row, parent_key: parent?.key }, ctx, { description: true }),
@@ -287,7 +315,11 @@ async function buildDetail(user, row, access) {
     subtasks: children.map((c) => mapIssue(c, ctx)),
     progress: progressOf(children),
     commentCount: commentRes.rows[0].n,
-    permissions: permissionsFor(access, row, user.id),
+    permissions: {
+      ...permissions,
+      // Where this caller may move the issue: the arrows leaving its status (a Manager: anywhere).
+      nextStatuses: permissions.canChangeStatus ? nextStatuses(workflow, row.status, { isManager: access.role === 'MANAGER' }) : [],
+    },
   };
 }
 
@@ -345,6 +377,11 @@ export async function updateIssue(user, key, body) {
   return buildDetail(user, updated, access);
 }
 
+/**
+ * Moves an issue to another status of its project's workflow. A Developer (on their own issue) may only
+ * follow an arrow leaving the current status; a Manager may skip steps. The workflow is read fresh, so a
+ * Manager's change to it applies at once.
+ */
 export async function changeStatus(user, key, { status, confirm }) {
   const { row, access } = await loadWithAccess(user, key);
   if (!canChangeStatus(access, row, user.id)) {
@@ -352,8 +389,22 @@ export async function changeStatus(user, key, { status, confirm }) {
   }
   if (row.status === status) return buildDetail(user, row, access);
 
-  if (status === 'DONE' && !confirm) {
-    const { rows: children } = await query('SELECT status FROM issues WHERE parent_id = $1', [row.id]);
+  const workflow = await getWorkflow(row.project_id, { fresh: true });
+  const target = findStatus(workflow, status);
+  if (!target) throw badRequest('UNKNOWN_STATUS', `"${status}" is not a status of this project`);
+  const isManager = access.role === 'MANAGER';
+  if (!canTransition(workflow, row.status, status, { isManager })) {
+    const allowed = nextStatuses(workflow, row.status, { isManager });
+    const fromName = findStatus(workflow, row.status)?.name ?? row.status;
+    throw conflict(
+      'TRANSITION_NOT_ALLOWED',
+      `The workflow does not allow moving from "${fromName}" to "${target.name}"`,
+      { from: row.status, to: status, allowed },
+    );
+  }
+
+  if (target.category === 'DONE' && !confirm) {
+    const { rows: children } = await query('SELECT status, status_category FROM issues WHERE parent_id = $1', [row.id]);
     const unfinished = unfinishedCount(children);
     if (unfinished > 0) {
       // A warning, not a block: the client repeats the request with { confirm: true }.
@@ -361,14 +412,23 @@ export async function changeStatus(user, key, { status, confirm }) {
     }
   }
 
+  const source = findStatus(workflow, row.status);
+  const move = {
+    from: row.status, to: status,
+    fromName: source?.name ?? row.status, toName: target.name,
+    fromCategory: row.status_category, toCategory: target.category,
+  };
   const updated = await inTransaction(async (client) => {
-    const { rows } = await client.query('UPDATE issues SET status = $1, updated_at = now() WHERE id = $2 RETURNING *', [status, row.id]);
+    const { rows } = await client.query(
+      'UPDATE issues SET status = $1, status_category = $2, updated_at = now() WHERE id = $3 RETURNING *',
+      [status, target.category, row.id],
+    );
     await publish('issue.status_changed', {
-      issueKey: row.key, projectId: row.project_id, from: row.status, to: status, changedBy: user.id,
+      issueKey: row.key, projectId: row.project_id, ...move, changedBy: user.id,
       reporterId: row.reporter_id, assigneeId: row.assignee_id,
     }, client);
     await logActivity(client, {
-      projectId: row.project_id, actorId: user.id, action: 'STATUS_CHANGED', issue: row, details: { from: row.status, to: status },
+      projectId: row.project_id, actorId: user.id, action: 'STATUS_CHANGED', issue: row, details: move,
     });
     return rows[0];
   });

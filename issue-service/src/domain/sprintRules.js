@@ -1,3 +1,5 @@
+import { isDone } from './issueRules.js';
+
 /*
  * Sprint rules (pure logic, no database). Dates are 'YYYY-MM-DD' strings, compared as text
  * (that order equals calendar order), so no time zone can shift a day.
@@ -29,6 +31,6 @@ export function checkExtend(sprint, newEnd, today) {
 
 /** Splits top-level issues for the completion summary: Done ones stay as history, the rest return to the backlog. */
 export function splitByStatus(parents) {
-  const done = parents.filter((p) => p.status === 'DONE');
+  const done = parents.filter(isDone);
   return { done: done.length, unfinished: parents.length - done.length };
 }

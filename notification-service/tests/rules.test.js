@@ -39,6 +39,15 @@ test('issue.status_changed notifies reporter and assignee except the person who 
   assert.deepEqual(notificationsFor('issue.status_changed', { ...base, changedBy: A, reporterId: A, assigneeId: null }), []);
 });
 
+test('issue.status_changed uses the names of the project\'s own statuses', () => {
+  const [n] = notificationsFor('issue.status_changed', {
+    issueKey: 'WEB-3', projectId: 'p', from: 'WAITING', to: 'CHECKING', fromName: 'Waiting', toName: 'Checking',
+    changedBy: C, reporterId: A,
+  });
+  assert.equal(n.message, 'WEB-3 moved from Waiting to Checking');
+  assert.equal(n.data.toName, 'Checking');
+});
+
 test('unknown events create nothing', () => {
   assert.deepEqual(notificationsFor('something.else', {}), []);
 });

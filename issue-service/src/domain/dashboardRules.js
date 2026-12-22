@@ -17,10 +17,10 @@ export function daysOf(start, end) {
  * @param {string} start        sprint start day
  * @param {string} end          sprint end day (after an extension: the new one, so the ideal line is recalculated)
  * @param {string} today
- * @param {{id, status}[]} issues       the sprint's top-level issues as they are now
- * @param {{issueId, from, to, day}[]} moves   their status moves, oldest first
+ * @param {{id, status}[]} issues       the sprint's top-level issues as they are now (status = its CATEGORY)
+ * @param {{issueId, from, to, day}[]} moves   their status moves, oldest first (from/to = CATEGORIES)
  * @returns {{days: {day, ideal, remaining|null}[], total}}
- *  - remaining = issues not Done at the end of that day (null for days still to come)
+ *  - remaining = issues not in a DONE status at the end of that day (null for days still to come)
  *  - ideal falls in a straight line from `total` on the first day to 0 on the last day
  */
 export function buildBurndown({ start, end, today, issues, moves }) {

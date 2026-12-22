@@ -63,10 +63,24 @@ test('ORDER BY only ever uses whitelisted expressions', () => {
   assert.equal(buildOrderBy('1; DROP TABLE issues', 'sideways'), 'i.created_at DESC, i.number DESC'); // unknown -> safe default
 });
 
-import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardOrderBy } from '../src/domain/issueQuery.js';
+test('status sort: by category, then the workflow order of the statuses', () => {
+  assert.match(buildOrderBy('status', 'asc'), /^CASE i\.status_category WHEN 'TODO' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END ASC, i\.number ASC$/);
+  assert.equal(
+    buildOrderBy('status', 'asc', '$5::text[]'),
+    "CASE i.status_category WHEN 'TODO' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END ASC, array_position($5::text[], i.status::text) ASC, i.number ASC",
+  );
+  assert.equal(buildOrderBy('created', 'asc', '$5::text[]'), 'i.created_at ASC, i.number ASC'); // only for sort=status
+});
 
-test('board columns are the three statuses; open columns show High first, Done shows the latest first', () => {
-  assert.deepEqual(BOARD_COLUMNS, ['TODO', 'IN_PROGRESS', 'DONE']);
+test('status category filter', () => {
+  const { whereSql, params } = buildListFilter({ projectId: 'p', userId: 'u', filters: { statusCategory: ['TODO', 'IN_PROGRESS'] } });
+  assert.match(whereSql, /i\.status_category = ANY\(\$2::text\[\]\)/);
+  assert.deepEqual(params, ['p', ['TODO', 'IN_PROGRESS']]);
+});
+
+import { BOARD_COLUMN_LIMIT, boardOrderBy } from '../src/domain/issueQuery.js';
+
+test('board order by column category: open columns show High first, finished ones the latest first', () => {
   assert.ok(BOARD_COLUMN_LIMIT > 0);
   assert.match(boardOrderBy('TODO'), /CASE i\.priority WHEN 'HIGH' THEN 2.* DESC, i\.updated_at DESC/);
   assert.equal(boardOrderBy('IN_PROGRESS'), boardOrderBy('TODO'));

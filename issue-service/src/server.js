@@ -15,7 +15,7 @@ async function main() {
   const consumer = brokerEnabled
     ? startConsumer({
         queue: 'issue-service.events',
-        bindings: ['member.added', 'member.removed', 'project.deleted', 'user.deactivated', 'user.deleted'],
+        bindings: ['member.added', 'member.removed', 'project.deleted', 'user.deactivated', 'user.deleted', 'workflow.updated'],
         handle: ({ event, payload, id, occurredAt }) => dispatch(event, payload, { eventId: id, at: occurredAt }),
       })
     : null;

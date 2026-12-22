@@ -4,7 +4,9 @@
  * Every value goes through a numbered parameter; nothing user-supplied is put into the SQL text.
  *
  * filters: {
- *   status?: string[], priority?: string[], typeIds?: string[],
+ *   status?: string[]           // status keys of the project's workflow
+ *   statusCategory?: string[]   // TODO | IN_PROGRESS | DONE (e.g. "open" = TODO + IN_PROGRESS)
+ *   priority?: string[], typeIds?: string[],
  *   assignee?: string[]   // user ids, or the words "me" and "unassigned"
  *   search?: string,      // matches title or key, case-insensitive
  *   includeSubtasks?: boolean,
@@ -16,7 +18,8 @@ export const SORTS = {
   updated: 'i.updated_at',
   // desc = most important first (High, Medium, Low); asc = Low first
   priority: "CASE i.priority WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 1 ELSE 0 END",
-  status: "CASE i.status WHEN 'TODO' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END",
+  // By category; inside one category buildOrderBy adds the order of the statuses on the workflow map.
+  status: "CASE i.status_category WHEN 'TODO' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END",
   key: 'i.number',
 };
 
@@ -33,6 +36,7 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
   if (!filters.includeSubtasks) where.push('i.parent_id IS NULL');
 
   if (filters.status?.length) where.push(`i.status = ANY(${add(filters.status)}::text[])`);
+  if (filters.statusCategory?.length) where.push(`i.status_category = ANY(${add(filters.statusCategory)}::text[])`);
   if (filters.priority?.length) where.push(`i.priority = ANY(${add(filters.priority)}::text[])`);
   if (filters.typeIds?.length) where.push(`i.type_id = ANY(${add(filters.typeIds)}::uuid[])`);
 
@@ -61,23 +65,27 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
   return { whereSql: where.join(' AND '), params };
 }
 
-export function buildOrderBy(sort = 'created', order = 'desc') {
+/**
+ * @param statusOrderParam  for sort=status: the placeholder (e.g. "$7::text[]") of the workflow's status keys
+ *                          in map order, so statuses of one category keep the Manager's order
+ */
+export function buildOrderBy(sort = 'created', order = 'desc', statusOrderParam = null) {
   // The backlog order is fixed by the spec: most important first, ties broken by the oldest.
   if (sort === 'backlog') return `${SORTS.priority} DESC, i.created_at ASC, i.number ASC`;
   const expr = SORTS[sort] ?? SORTS.created;
   const dir = order === 'asc' ? 'ASC' : 'DESC';
-  return `${expr} ${dir}, i.number ${dir}`;
+  const within = sort === 'status' && statusOrderParam ? `, array_position(${statusOrderParam}, i.status::text) ${dir}` : '';
+  return `${expr} ${dir}${within}, i.number ${dir}`;
 }
 
 /**
  * Order inside one board column: open columns show the most important cards first (High, Medium, Low),
- * then the most recently touched; the Done column simply shows the latest finished work first.
+ * then the most recently touched; columns of finished statuses (category DONE) show the latest work first.
  */
-export function boardOrderBy(status) {
-  return status === 'DONE'
+export function boardOrderBy(category) {
+  return category === 'DONE'
     ? 'i.updated_at DESC, i.number DESC'
     : `${SORTS.priority} DESC, i.updated_at DESC, i.number DESC`;
 }
 
-export const BOARD_COLUMNS = ['TODO', 'IN_PROGRESS', 'DONE'];
 export const BOARD_COLUMN_LIMIT = 50;
