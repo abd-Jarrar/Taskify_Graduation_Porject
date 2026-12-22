@@ -149,7 +149,7 @@ function IssueRows({ project, refreshKey, onOpen, params, pageSize, paged = fals
                   <td>{i.title}{i.subtasks?.total > 0 && <span className="muted small"> ({i.subtasks.done}/{i.subtasks.total})</span>}</td>
                   <td><TypeBadge type={i.type} /></td>
                   <td><PriorityBadge priority={i.priority} /></td>
-                  <td><StatusBadge status={i.status} /></td>
+                  <td><StatusBadge status={i.status} workflow={project.workflow} /></td>
                   <td><UserChip user={i.assignee} /></td>
                   {moveOptions && (
                     <td onClick={(e) => e.stopPropagation()}>

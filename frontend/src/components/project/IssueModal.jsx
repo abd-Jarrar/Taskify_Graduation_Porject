@@ -4,10 +4,29 @@ import { useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
 import ActivityList from './ActivityList.jsx';
 import CommentsSection from './CommentsSection.jsx';
-import { ConfirmDialog, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
-
-const STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
+import { ConfirmDialog, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, statusName, TypeBadge, UserChip } from '../ui.jsx';
+import { nextStatuses, statusOf } from '../../lib/workflow.js';
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
+
+/**
+ * The statuses this person may move the issue to (the server's permissions.nextStatuses). The workflow's own
+ * next steps come first; a Manager also sees the other statuses, under "skip to".
+ */
+function StatusMenu({ issue, workflow, disabled, onChange }) {
+  const { t } = useI18n();
+  const allowed = issue.permissions?.nextStatuses ?? [];
+  const arrows = new Set(nextStatuses(workflow, issue.status));
+  const opt = (key) => <option key={key} value={key}>{statusName(statusOf(workflow, key), t)}</option>;
+  const steps = allowed.filter((k) => arrows.has(k));
+  const skips = allowed.filter((k) => !arrows.has(k));
+  return (
+    <select value={issue.status} disabled={disabled || allowed.length === 0} onChange={(e) => onChange(e.target.value)}>
+      {opt(issue.status)}
+      {steps.length > 0 && <optgroup label={t('workflow.nextSteps')}>{steps.map(opt)}</optgroup>}
+      {skips.length > 0 && <optgroup label={t('workflow.skipTo')}>{skips.map(opt)}</optgroup>}
+    </select>
+  );
+}
 
 /** Everything about one issue: view, edit (Manager), move (Manager / assignee), subtasks, delete (Manager). */
 export default function IssueModal({ issueKey, project, members, onOpen, onClose, onChanged }) {
@@ -121,7 +140,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
           <div className="meta-row">
             <TypeBadge type={issue.type} />
             <PriorityBadge priority={issue.priority} />
-            <StatusBadge status={issue.status} />
+            <StatusBadge status={issue.status} workflow={project.workflow} />
           </div>
           <p className="description">{issue.description || <span className="muted">{t('issue.noDescription')}</span>}</p>
           <dl className="props">
@@ -134,9 +153,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
             {perms.canChangeStatus && (
               <label className="inline-field">
                 <span>{t('issue.status')}</span>
-                <select value={issue.status} disabled={busy} onChange={(e) => changeStatus(e.target.value)}>
-                  {STATUSES.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
-                </select>
+                <StatusMenu issue={issue} workflow={project.workflow} disabled={busy} onChange={changeStatus} />
               </label>
             )}
             {perms.canEdit && <button type="button" className="btn" onClick={() => setEditing(true)}>{t('common.edit')}</button>}
@@ -159,7 +176,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
             {issue.subtasks.map((s) => (
               <li key={s.key}>
                 <button type="button" className="link-btn" onClick={() => onOpen(s.key)}><span dir="ltr">{s.key}</span> {s.title}</button>
-                <StatusBadge status={s.status} />
+                <StatusBadge status={s.status} workflow={project.workflow} />
                 <UserChip user={s.assignee} />
               </li>
             ))}

@@ -35,6 +35,11 @@ for (const [lang, dict] of [['en', en], ['ar', ar]]) {
 test('English sentences read right', () => {
   const t = (k, v) => translate(en, k, v);
   assert.equal(activityText({ action: 'STATUS_CHANGED', actor: omar, issueKey: 'WEB-1', details: { from: 'TODO', to: 'DONE' } }, t), 'Omar moved WEB-1 from To Do to Done');
+  assert.equal(
+    activityText({ action: 'STATUS_CHANGED', actor: omar, issueKey: 'WEB-2', details: { from: 'WAITING', to: 'CHECKING', fromName: 'Waiting', toName: 'Checking' } }, t),
+    'Omar moved WEB-2 from Waiting to Checking',
+  );
+  assert.equal(activityText({ action: 'WORKFLOW_UPDATED', actor: omar, details: { moved: 3 } }, t), 'Omar changed the workflow (3 issues moved)');
   assert.equal(activityText({ action: 'ISSUE_ASSIGNED', actor: omar, issueKey: 'WEB-1', details: { to: null } }, t), 'Omar unassigned WEB-1');
   assert.equal(
     activityText({ action: 'SPRINT_EXTENDED', actor: omar, sprint: { name: 'Sprint 3' }, details: { from: 'a', to: 'b', reason: 'QA' } }, t, (x) => x.toUpperCase()),

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useI18n } from '../i18n/index.jsx';
 import Icon from './Icon.jsx';
+import { statusOf } from '../lib/workflow.js';
 
 export function EmptyState({ icon = 'inbox', title, children }) {
   return (
@@ -47,7 +48,7 @@ export function Modal({ title, onClose, children, wide = false }) {
   const { t } = useI18n();
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal ${wide ? 'modal-wide' : ''} ${wide === 'x' ? 'modal-xwide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
@@ -129,14 +130,17 @@ export function Pagination({ pagination, onPage }) {
   );
 }
 
-const STATUS_CLASS = { TODO: 'gray', IN_PROGRESS: 'blue', DONE: 'green' };
 const PRIORITY_CLASS = { LOW: 'gray', MEDIUM: 'amber', HIGH: 'red' };
 const ROLE_CLASS = { MANAGER: 'purple', DEVELOPER: 'blue', VIEWER: 'gray', ADMIN: 'red', MEMBER: 'gray' };
 
-export function StatusBadge({ status }) {
+/** A status in the project's own name and colour. `workflow` is project.workflow; old keys fall back to translations. */
+export function StatusBadge({ status, workflow }) {
   const { t } = useI18n();
-  return <span className={`badge badge-${STATUS_CLASS[status] || 'gray'}`}>{t(`status.${status}`)}</span>;
+  const s = statusOf(workflow, status);
+  return <span className="badge badge-status" style={{ '--status': s.color }}>{statusName(s, t)}</span>;
 }
+
+export const statusName = (s, t) => s?.name ?? t(`status.${s?.key}`);
 const PRIORITY_ICON = { HIGH: 'up', MEDIUM: 'minus', LOW: 'down' };
 export function PriorityBadge({ priority }) {
   const { t } = useI18n();

@@ -6,15 +6,16 @@ import { useI18n } from '../../i18n/index.jsx';
 import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
 import { SprintActions, SprintDates } from './SprintParts.jsx';
-import { Avatar, ConfirmDialog, EmptyState, ErrorBox, PriorityIcon, Spinner, TypeBadge } from '../ui.jsx';
-
-const COLUMNS = ['TODO', 'IN_PROGRESS', 'DONE'];
+import { Avatar, ConfirmDialog, EmptyState, ErrorBox, PriorityIcon, Spinner, statusName, TypeBadge } from '../ui.jsx';
+import { nextStatuses } from '../../lib/workflow.js';
 
 /**
- * Kanban board. Drag a card to another column to change its status (same rules as the status menu in
- * the issue window: a Manager moves any card, a Developer only the cards assigned to them).
+ * Kanban board: one column per status of the project's workflow. Drag a card to another column to change
+ * its status (same rules as the status menu in the issue window: a Manager moves any card and may skip
+ * steps, a Developer only the cards assigned to them and only along the workflow's arrows).
+ * While dragging, the columns the card may go to are outlined and the others fade.
  * The card moves at once and goes back if the server refuses. Every card also has a "move to" menu,
- * for keyboards and touch screens where dragging is awkward.
+ * for keyboards and touch screens where dragging is awkward; it lists only the allowed statuses.
  */
 export default function BoardTab({ project, members, canCreate, canAssign, canManage, refreshKey, onOpen, onChanged, onGoBacklog }) {
   const { t } = useI18n();
@@ -46,13 +47,15 @@ export default function BoardTab({ project, members, canCreate, canAssign, canMa
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  const canMove = (issue) =>
-    project.myRole === 'MANAGER' || (project.myRole === 'DEVELOPER' && issue.assignee?.id === user.id);
+  const isManager = project.myRole === 'MANAGER';
+  const canMove = (issue) => isManager || (project.myRole === 'DEVELOPER' && issue.assignee?.id === user.id);
+  const targets = (from) => nextStatuses(project.workflow, from, isManager);
 
+  // columns: [{ status: { key, name, color, category }, total, issues }]
   const locate = (cols, key) => {
-    for (const s of COLUMNS) {
-      const issue = cols[s].issues.find((i) => i.key === key);
-      if (issue) return { from: s, issue };
+    for (const c of cols) {
+      const issue = c.issues.find((i) => i.key === key);
+      if (issue) return { from: c.status.key, issue };
     }
     return null;
   };
@@ -60,17 +63,18 @@ export default function BoardTab({ project, members, canCreate, canAssign, canMa
   const applyMove = (cols, key, to) => {
     const found = locate(cols, key);
     if (!found || found.from === to) return cols;
-    const next = { ...cols };
-    next[found.from] = { total: cols[found.from].total - 1, issues: cols[found.from].issues.filter((i) => i.key !== key) };
-    next[to] = { total: cols[to].total + 1, issues: [{ ...found.issue, status: to }, ...cols[to].issues] };
-    return next;
+    return cols.map((c) => {
+      if (c.status.key === found.from) return { ...c, total: c.total - 1, issues: c.issues.filter((i) => i.key !== key) };
+      if (c.status.key === to) return { ...c, total: c.total + 1, issues: [{ ...found.issue, status: to }, ...c.issues] };
+      return c;
+    });
   };
 
   const move = async (key, to, confirmed = false) => {
     if (!columns) return;
     const before = columns;
     const found = locate(before, key);
-    if (!found || found.from === to || !canMove(found.issue)) return;
+    if (!found || found.from === to || !canMove(found.issue) || !targets(found.from).includes(to)) return;
     setMoveError(null);
     setColumns(applyMove(before, key, to));
     setBusy(true);
@@ -144,17 +148,18 @@ export default function BoardTab({ project, members, canCreate, canAssign, canMa
 
       {columns && (
         <div className="board">
-          {COLUMNS.map((status) => {
-            const col = columns[status];
+          {columns.map((col) => {
+            const status = col.status.key;
             const hidden = col.total - col.issues.length;
+            const src = dragKey ? locate(columns, dragKey) : null;
+            const allowed = src && src.from !== status && targets(src.from).includes(status);
+            const dragState = src && src.from !== status ? (allowed ? 'allowed' : 'blocked') : '';
             return (
               <section
                 key={status}
-                className={`board-col col-${status} ${overColumn === status ? 'over' : ''}`}
+                className={`board-col ${dragState} ${overColumn === status ? 'over' : ''}`}
                 onDragOver={(e) => {
-                  if (!dragKey) return;
-                  const src = locate(columns, dragKey);
-                  if (src && src.from !== status) {
+                  if (allowed) {
                     e.preventDefault();
                     setOverColumn(status);
                   }
@@ -169,14 +174,15 @@ export default function BoardTab({ project, members, canCreate, canAssign, canMa
                 }}
               >
                 <header className="board-col-head">
-                  <span className="col-dot" />
-                  <h3>{t(`status.${status}`)}</h3>
+                  <span className="col-dot" style={{ background: col.status.color }} />
+                  <h3 title={statusName(col.status, t)}>{statusName(col.status, t)}</h3>
                   <span className="count">{col.total}</span>
                 </header>
                 <div className="board-cards">
                   {col.issues.length === 0 && <div className="board-empty">{activeFilters ? t('board.noMatch') : t('board.emptyColumn')}</div>}
                   {col.issues.map((i) => {
-                    const movable = canMove(i);
+                    const options = canMove(i) ? targets(status) : [];
+                    const movable = options.length > 0;
                     return (
                       <article
                         key={i.key}
@@ -212,7 +218,10 @@ export default function BoardTab({ project, members, canCreate, canAssign, canMa
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => move(i.key, e.target.value)}
                             >
-                              {COLUMNS.map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+                              <option value={status}>{statusName(col.status, t)}</option>
+                              {columns.filter((c) => options.includes(c.status.key)).map((c) => (
+                                <option key={c.status.key} value={c.status.key}>→ {statusName(c.status, t)}</option>
+                              ))}
                             </select>
                           )}
                           {i.assignee ? <span title={i.assignee.name}><Avatar user={i.assignee} size={24} /></span> : <span className="avatar-empty" title={t('issue.unassigned')} />}
