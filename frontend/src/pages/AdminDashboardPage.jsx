@@ -72,8 +72,9 @@ export default function AdminDashboardPage() {
               </div>
               <div className="dash-grid">
                 <section className="panel">
-                  <h3>{t('dashboard.byStatus')}</h3>
-                  <BarRows rows={['TODO', 'IN_PROGRESS', 'DONE'].map((k) => ({ key: k, label: t(`status.${k}`), value: i.byStatus[k], color: STATUS_COLOR[k] }))} />
+                  {/* Projects have their own statuses; across projects only the category compares. */}
+                  <h3>{t('admin.byCategory')}</h3>
+                  <BarRows rows={['TODO', 'IN_PROGRESS', 'DONE'].map((k) => ({ key: k, label: t(`workflow.category.${k}`), value: i.byCategory[k], color: STATUS_COLOR[k] }))} />
                 </section>
                 <section className="panel">
                   <h3>{t('admin.issuesCreated')}</h3>

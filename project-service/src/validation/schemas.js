@@ -13,6 +13,27 @@ const issueTypeInput = z.object({
   color: z.string().max(7).optional(),
 });
 
+// Statuses and arrows; the rules (names, start status, reachability...) are in domain/workflow.js.
+const ref = z.string().min(1).max(40);
+const workflowInput = z.object({
+  statuses: z.array(z.object({
+    ref,
+    key: z.string().max(30).optional(), // a suggestion for a new status; ignored when taken or invalid
+    name: z.string().max(60),
+    color: z.string().max(7).optional(),
+    category: z.string().max(12),
+    x: z.number().optional(),
+    y: z.number().optional(),
+  })).max(20),
+  start: ref,
+  transitions: z.array(z.object({ from: ref, to: ref })).max(200).default([]),
+});
+
+export const updateWorkflowSchema = workflowInput.extend({
+  // removed status key -> ref of the status that receives its issues
+  replacements: z.record(z.string().max(30), ref).default({}),
+});
+
 export const createProjectSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
   key: z
@@ -22,6 +43,7 @@ export const createProjectSchema = z.object({
     .regex(/^[A-Z][A-Z0-9]{1,9}$/, 'Key must be 2-10 characters: letters and digits, starting with a letter'),
   description: z.string().trim().max(2000).default(''),
   issueTypes: z.array(issueTypeInput).max(14).optional(),
+  workflow: workflowInput.optional(),
 });
 
 export const updateProjectSchema = z

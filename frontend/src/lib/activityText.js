@@ -10,7 +10,7 @@ export function activityText(entry, t, day = (d) => d) {
   const name = (u) => u?.name || t('comment.unknownUser');
   const key = entry.issueKey ?? '';
   const sprint = entry.sprint?.name ?? '';
-  const status = (s) => t(`status.${s}`);
+  const status = (s, name) => name ?? t(`status.${s}`); // entries before custom workflows have no name
 
   switch (entry.action) {
     case 'ISSUE_CREATED':
@@ -26,7 +26,9 @@ export function activityText(entry, t, day = (d) => d) {
     case 'ISSUE_ASSIGNED':
       return d.to ? t('activity.assigned', { who, key, to: name(d.to) }) : t('activity.unassigned', { who, key });
     case 'STATUS_CHANGED':
-      return t('activity.statusChanged', { who, key, from: status(d.from), to: status(d.to) });
+      return t('activity.statusChanged', { who, key, from: status(d.from, d.fromName), to: status(d.to, d.toName) });
+    case 'WORKFLOW_UPDATED':
+      return t('activity.workflowUpdated', { who, n: d.moved ?? 0 });
     case 'ISSUE_DELETED':
       return t('activity.issueDeleted', { who, key, title: d.title ?? '' });
     case 'ISSUE_SPRINT_CHANGED':

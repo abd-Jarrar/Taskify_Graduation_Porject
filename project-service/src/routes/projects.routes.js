@@ -14,6 +14,7 @@ import {
   lookupQuerySchema,
   memberParamSchema,
   updateProjectSchema,
+  updateWorkflowSchema,
 } from '../validation/schemas.js';
 
 const router = Router();
@@ -57,6 +58,18 @@ router.get(
   '/:id/issue-types',
   validate({ params: idParamSchema }),
   asyncHandler(async (req, res) => res.json(await projects.listIssueTypes(req.user, req.params.id))),
+);
+
+router.get(
+  '/:id/workflow',
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res) => res.json(await projects.getWorkflow(req.user, req.params.id))),
+);
+
+router.put(
+  '/:id/workflow',
+  validate({ params: idParamSchema, body: updateWorkflowSchema }),
+  asyncHandler(async (req, res) => res.json(await projects.updateWorkflow(req.user, req.params.id, req.body))),
 );
 
 // ---- members

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query } from '../db/pool.js';
 import { requireInternalKey } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { loadWorkflow } from '../services/workflowService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notFound } from '../utils/errors.js';
 import { idParamSchema, memberParamSchema } from '../validation/schemas.js';
@@ -9,7 +10,7 @@ import { idParamSchema, memberParamSchema } from '../validation/schemas.js';
 /*
  * Service-to-service endpoints (header X-Internal-API-Key). Reachable only inside the
  * cluster: the gateway never routes /internal. Used by the Issue Service to ask
- * "is this user a member, with which role?" and to read the project key and issue types.
+ * "is this user a member, with which role?" and to read the project key, issue types and workflow.
  */
 const router = Router();
 router.use(requireInternalKey);
@@ -56,6 +57,16 @@ router.get(
     if (!p[0]) throw notFound('PROJECT_NOT_FOUND', 'Project not found');
     const { rows } = await query('SELECT * FROM issue_types WHERE project_id = $1 ORDER BY position', [req.params.id]);
     res.json({ data: rows.map(typeRow) });
+  }),
+);
+
+router.get(
+  '/projects/:id/workflow',
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res) => {
+    const { rows: p } = await query('SELECT id FROM projects WHERE id = $1', [req.params.id]);
+    if (!p[0]) throw notFound('PROJECT_NOT_FOUND', 'Project not found');
+    res.json(await loadWorkflow(req.params.id));
   }),
 );
 

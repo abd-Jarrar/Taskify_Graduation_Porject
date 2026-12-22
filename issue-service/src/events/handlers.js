@@ -1,6 +1,6 @@
 import { pool, query } from '../db/pool.js';
 import { logActivity } from '../services/activityLog.js';
-import { forgetProject } from '../services/projectClient.js';
+import { forgetProject, forgetWorkflow } from '../services/projectClient.js';
 
 /*
  * Reactions to events from other services. Each handler is idempotent (running it twice
@@ -8,7 +8,7 @@ import { forgetProject } from '../services/projectClient.js';
  * The RabbitMQ consumer (src/server.js) just calls dispatch(event, payload); until then the same
  * dispatcher is reachable through POST /internal/events.
  */
-const OPEN = "status <> 'DONE'";
+const OPEN = "status_category <> 'DONE'";
 
 async function unassignOpenInProject({ projectId, userId, removedBy, left }, meta) {
   const { rowCount } = await query(
@@ -48,7 +48,50 @@ async function unassignOpenEverywhere({ userId }) {
   return { unassigned: rowCount };
 }
 
+/**
+ * A Manager changed the workflow. Issues of removed statuses move to the chosen replacement, and every
+ * issue gets the (possibly changed) category of its status. Plain UPDATEs keyed on the status, so a
+ * redelivered event changes nothing more.
+ */
+async function applyWorkflow({ projectId, replacements = [], statuses = [], changedBy }, meta) {
+  const client = await pool.connect();
+  let moved = 0;
+  try {
+    await client.query('BEGIN');
+    for (const r of replacements) {
+      const { rowCount } = await client.query(
+        'UPDATE issues SET status = $3, updated_at = now() WHERE project_id = $1 AND status = $2',
+        [projectId, r.from, r.to],
+      );
+      moved += rowCount;
+    }
+    if (statuses.length) {
+      await client.query(
+        `UPDATE issues i SET status_category = s.category
+         FROM unnest($2::text[], $3::text[]) AS s (key, category)
+         WHERE i.project_id = $1 AND i.status = s.key AND i.status_category <> s.category`,
+        [projectId, statuses.map((s) => s.key), statuses.map((s) => s.category)],
+      );
+    }
+    if (changedBy) {
+      await logActivity(client, {
+        projectId, actorId: changedBy, action: 'WORKFLOW_UPDATED',
+        details: { replacements, moved }, sourceEventId: meta.eventId, at: meta.at,
+      });
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  forgetWorkflow(projectId);
+  return { moved };
+}
+
 const HANDLERS = {
+  'workflow.updated': { needs: ['projectId'], run: applyWorkflow },
   'member.added': { needs: ['projectId', 'userId'], run: recordMemberAdded },
   'member.removed': { needs: ['projectId', 'userId'], run: unassignOpenInProject },
   'project.deleted': { needs: ['projectId'], run: deleteProjectIssues },

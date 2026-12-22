@@ -6,7 +6,6 @@ import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
 import { EmptyState, ErrorBox, Pagination, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
 
-const STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 
 function toggle(list, value) {
@@ -66,8 +65,8 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
         {canCreate && <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('issue.create')}</button>}
       </div>
       <div className="chips">
-        {STATUSES.map((s) => (
-          <button key={s} type="button" className={`chip ${status.includes(s) ? 'on' : ''}`} onClick={() => resetPage(setStatus)(toggle(status, s))}>{t(`status.${s}`)}</button>
+        {project.workflow.statuses.map(({ key, name }) => (
+          <button key={key} type="button" className={`chip ${status.includes(key) ? 'on' : ''}`} onClick={() => resetPage(setStatus)(toggle(status, key))}>{name}</button>
         ))}
         <span className="chip-sep" />
         {PRIORITIES.map((p) => (
@@ -98,7 +97,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
                   </td>
                   <td><TypeBadge type={i.type} /></td>
                   <td><PriorityBadge priority={i.priority} /></td>
-                  <td><StatusBadge status={i.status} /></td>
+                  <td><StatusBadge status={i.status} workflow={project.workflow} /></td>
                   <td><UserChip user={i.assignee} /></td>
                 </tr>
               ))}

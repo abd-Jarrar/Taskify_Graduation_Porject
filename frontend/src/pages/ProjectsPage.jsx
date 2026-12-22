@@ -7,6 +7,8 @@ import Icon from '../components/Icon.jsx';
 import { colorFor, EmptyState, ErrorBox, Field, Modal, Pagination, RoleBadge, Spinner, TypeBadge } from '../components/ui.jsx';
 import { useI18n } from '../i18n/index.jsx';
 import { buildTypeList, BUILT_IN_TYPES, checkTypeName, cleanTypeName, TYPE_COLORS } from '../lib/issueTypes.js';
+import { defaultWorkflow, toPayload, validateWorkflow } from '../lib/workflow.js';
+import WorkflowEditor from '../components/WorkflowEditor.jsx';
 
 /** Which issue types the new project gets. `types` = { bug, story, custom, draft: { name, color } }. */
 function IssueTypesPicker({ types, setTypes, error, onAdd }) {
@@ -61,6 +63,9 @@ function CreateProjectModal({ onClose }) {
   const [busy, setBusy] = useState(false);
   const [types, setTypes] = useState({ bug: true, story: true, custom: [], draft: { name: '', color: TYPE_COLORS[0] } });
   const [typeError, setTypeError] = useState(null);
+  // Statuses and the arrows between them; starts as To Do -> In Progress -> Done and can be redrawn.
+  const [workflow, setWorkflow] = useState(defaultWorkflow);
+  const workflowOk = validateWorkflow(workflow).length === 0;
 
   /** Moves the typed name into the list. Returns the new list, or null when the name is refused. */
   const addType = () => {
@@ -87,7 +92,7 @@ function CreateProjectModal({ onClose }) {
     setBusy(true);
     setError(null);
     try {
-      const p = await post('/projects', { name: form.name.trim(), key: form.key.trim(), description: form.description.trim(), issueTypes: buildTypeList({ ...types, custom }) });
+      const p = await post('/projects', { name: form.name.trim(), key: form.key.trim(), description: form.description.trim(), issueTypes: buildTypeList({ ...types, custom }), workflow: toPayload(workflow) });
       navigate(`/projects/${p.id}`);
     } catch (err) {
       setError(err);
@@ -96,7 +101,7 @@ function CreateProjectModal({ onClose }) {
   };
 
   return (
-    <Modal title={t('projects.create')} onClose={onClose}>
+    <Modal title={t('projects.create')} onClose={onClose} wide="x">
       <form onSubmit={submit}>
         <ErrorBox error={error} />
         <Field label={t('projects.name')}>
@@ -113,9 +118,14 @@ function CreateProjectModal({ onClose }) {
           <textarea value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} maxLength={2000} rows={3} />
         </Field>
         <IssueTypesPicker types={types} setTypes={setTypes} error={typeError} onAdd={addType} />
+        <fieldset className="types-picker">
+          <legend className="field-label">{t('workflow.title')}</legend>
+          <p className="field-hint">{t('workflow.createHint')}</p>
+          <WorkflowEditor value={workflow} onChange={setWorkflow} />
+        </fieldset>
         <div className="actions">
           <button type="button" className="btn" onClick={onClose}>{t('common.cancel')}</button>
-          <button className="btn btn-primary" disabled={busy}>{t('common.create')}</button>
+          <button className="btn btn-primary" disabled={busy || !workflowOk}>{t('common.create')}</button>
         </div>
       </form>
     </Modal>

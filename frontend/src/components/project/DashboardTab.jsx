@@ -2,11 +2,9 @@ import { get } from '../../api/client.js';
 import { useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
 import { BarRows, Burndown } from '../charts.jsx';
-import { ErrorBox, Spinner } from '../ui.jsx';
+import { ErrorBox, Spinner, statusName } from '../ui.jsx';
 import ActivityList from './ActivityList.jsx';
 import { SprintDates, useDay } from './SprintParts.jsx';
-
-const STATUS_COLOR = { TODO: 'var(--chart-neutral)', IN_PROGRESS: 'var(--chart-1)', DONE: 'var(--chart-done)' };
 
 /** Project dashboard: counts, active sprint progress and burndown, recent activity. */
 export default function DashboardTab({ project, refreshKey, onViewAll }) {
@@ -34,7 +32,8 @@ export default function DashboardTab({ project, refreshKey, onViewAll }) {
       <div className="dash-grid">
         <section className="panel">
           <h3>{t('dashboard.byStatus')}</h3>
-          <BarRows rows={['TODO', 'IN_PROGRESS', 'DONE'].map((k) => ({ key: k, label: t(`status.${k}`), value: data.byStatus[k], color: STATUS_COLOR[k] }))} />
+          {/* One bar per status of the project's workflow, in its own colour. */}
+          <BarRows rows={data.byStatus.map(({ status, count }) => ({ key: status.key, label: statusName(status, t), value: count, color: status.color }))} />
         </section>
         <section className="panel">
           <h3>{t('dashboard.byPriority')}</h3>

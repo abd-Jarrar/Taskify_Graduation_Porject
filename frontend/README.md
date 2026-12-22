@@ -17,10 +17,10 @@ to the gateway, so no CORS setup is needed.
 | Page | What you can do |
 |---|---|
 | Login / Sign up | Register, log in; the session refreshes itself and ends cleanly when it cannot |
-| Projects | Your projects (admins can switch to all projects), search, create a project with its issue types (Task, Bug, Story and up to 10 of your own) |
-| Project > Board | Three columns (To Do / In Progress / Done). Drag a card to change its status; every card also has a "move to" menu for keyboards and touch screens. Filters: search, assignee, priority, type, subtasks. A Manager moves any card, a Developer only the cards assigned to them, a Viewer none |
+| Projects | Your projects (admins can switch to all projects), search, create a project with its issue types (Task, Bug, Story and up to 10 of your own) and its workflow, drawn as a map: boxes are statuses, arrows the allowed moves |
+| Project > Board | One column per status of the project's workflow. Drag a card to change its status (only the columns its workflow allows light up); every card also has a "move to" menu, listing only allowed statuses, for keyboards and touch screens. Filters: search, assignee, priority, type, subtasks. A Manager moves any card, a Developer only the cards assigned to them, a Viewer none |
 | Project > Issues | Filters (status, priority, type, assignee incl. "me" and "unassigned", search), sort, pagination, show subtasks, create an issue |
-| Issue window | Details, edit (Manager), change status (Manager or the assignee) with the "unfinished subtasks" warning, subtasks with progress, delete (Manager) with confirmation |
+| Issue window | Details, edit (Manager), change status (the assignee along the workflow's arrows; a Manager may also skip steps) with the "unfinished subtasks" warning, subtasks with progress, delete (Manager) with confirmation |
 | Project > Members | Add by exact email with a preview and role, change role, remove, leave (with a warning listing the open issues that will become unassigned) |
 | Project > Settings | Edit name and description (Manager), delete the project by typing its key (Manager / admin) |
 | Bell | Unread count (checked every 30 s and when the window gains focus), list, mark one or all as read, click to open the issue |
@@ -40,6 +40,12 @@ to the gateway, so no CORS setup is needed.
 - Tokens are kept in `localStorage`; fine for this project, but any injected script could read them. React escapes all text, and the app never renders raw HTML.
 - Dates and numbers use Latin digits in Arabic on purpose (so keys like WEB-12 read the same in both languages).
 - A production build (`npm run build`, output in `dist/`) must be served from the same origin as `/api`, or set `VITE_API_URL` and the gateway's `CORS_ORIGIN`.
+
+## Workflow map
+`src/components/WorkflowEditor.jsx` (plain SVG, no library) is used in the create-project form and in Settings (Manager edits, others view).
+Drag a box to move it, drag from its ● to another box to draw an arrow, click an arrow to remove it. The side panel edits the selected
+status (name, colour, meaning, start status) and has a "Can move to" checklist for keyboards and touch screens. The rules
+(`src/lib/workflow.js`) are the Project Service's, checked live. Removing a status that has issues asks where they should go.
 
 ## Dashboard, Activity and History
 

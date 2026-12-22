@@ -17,8 +17,9 @@ export function notificationText(n, t) {
     case 'ISSUE_STATUS_CHANGED':
       return t('notif.ISSUE_STATUS_CHANGED', {
         key: d.issueKey || '',
-        from: d.from ? t(`status.${d.from}`) : '',
-        to: d.to ? t(`status.${d.to}`) : '',
+        // Custom statuses carry their name; older notifications only the key of a built-in status.
+        from: d.fromName ?? (d.from ? t(`status.${d.from}`) : ''),
+        to: d.toName ?? (d.to ? t(`status.${d.to}`) : ''),
       });
     case 'COMMENT_ADDED':
       return t('notif.COMMENT_ADDED', { key: d.issueKey || '' });

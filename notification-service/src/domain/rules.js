@@ -5,7 +5,7 @@
  * the client uses `data` (issueKey, projectId, ...) to build links.
  */
 const ROLE_LABEL = { MANAGER: 'Manager', DEVELOPER: 'Developer', VIEWER: 'Viewer' };
-const STATUS_LABEL = { TODO: 'To Do', IN_PROGRESS: 'In Progress', DONE: 'Done' };
+const STATUS_LABEL = { TODO: 'To Do', IN_PROGRESS: 'In Progress', DONE: 'Done' }; // statuses before custom workflows
 
 export const label = (map, key) => map[key] ?? String(key);
 
@@ -39,8 +39,12 @@ export function notificationsFor(event, p) {
         userId,
         type: 'ISSUE_STATUS_CHANGED',
         projectId: p.projectId ?? null,
-        message: `${p.issueKey} moved from ${label(STATUS_LABEL, p.from)} to ${label(STATUS_LABEL, p.to)}`,
-        data: { projectId: p.projectId, issueKey: p.issueKey, from: p.from, to: p.to },
+        // Projects name their own statuses; events from before custom workflows carry only the key.
+        message: `${p.issueKey} moved from ${p.fromName ?? label(STATUS_LABEL, p.from)} to ${p.toName ?? label(STATUS_LABEL, p.to)}`,
+        data: {
+          projectId: p.projectId, issueKey: p.issueKey, from: p.from, to: p.to,
+          ...(p.fromName ? { fromName: p.fromName } : {}), ...(p.toName ? { toName: p.toName } : {}),
+        },
       }));
     }
     case 'comment.created': {

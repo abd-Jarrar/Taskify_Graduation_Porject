@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 const uuid = z.string().uuid('Invalid id');
 const priority = z.enum(['LOW', 'MEDIUM', 'HIGH']);
-const status = z.enum(['TODO', 'IN_PROGRESS', 'DONE']);
+// A status key of the project's workflow (the Project Service owns the list; the service checks it).
+const status = z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{0,29}$/, 'Invalid status');
+const statusCategory = z.enum(['TODO', 'IN_PROGRESS', 'DONE']);
 const boolString = z.enum(['true', 'false']).default('false').transform((v) => v === 'true');
 
 // Comma-separated list in a query string: ?status=TODO,DONE
@@ -31,7 +33,7 @@ export const createIssueSchema = z.object({
   description: description.default(''),
   typeId: uuid.optional(),
   priority: priority.default('MEDIUM'),
-  status: status.default('TODO'),
+  status: status.optional(), // default: the workflow's start status
   assigneeId: uuid.nullable().optional(),
 });
 
@@ -62,7 +64,8 @@ export const deleteQuerySchema = z.object({ confirm: boolString });
 export const listIssuesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(25),
-  status: csv(status, 3),
+  status: csv(status, 12),
+  statusCategory: csv(statusCategory, 3),
   priority: csv(priority, 3),
   typeId: csv(uuid, 15),
   assignee: csv(z.union([z.literal('me'), z.literal('unassigned'), uuid]), 10),
@@ -85,7 +88,7 @@ export const boardQuerySchema = listIssuesQuerySchema.pick({
 export const internalMemberParamSchema = z.object({ id: uuid, userId: uuid });
 
 export const internalEventSchema = z.object({
-  event: z.enum(['member.removed', 'project.deleted', 'user.deactivated', 'user.deleted']),
+  event: z.enum(['member.removed', 'project.deleted', 'user.deactivated', 'user.deleted', 'workflow.updated']),
   payload: z.object({ projectId: uuid.optional(), userId: uuid.optional() }).passthrough(),
 });
 

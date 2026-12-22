@@ -16,7 +16,7 @@ Events between services:  service --(outbox)--> RabbitMQ --> Issue Service, Noti
 | `frontend/` | React web app (English and Arabic, right-to-left aware) |
 | `api-gateway/` | Single entry point: JWT check, routing, rate limits |
 | `identity-service/` | Accounts, sessions, admin user management, admin audit log |
-| `project-service/` | Projects, members (add by exact email), issue types |
+| `project-service/` | Projects, members (add by exact email), issue types, workflows (custom statuses and allowed moves) |
 | `issue-service/` | Issues, subtasks, automatic keys (PRJ-1), list filters |
 | `notification-service/` | In-app notifications (bell, unread count, mark as read), built from events |
 | `db/init-databases.sql` | Creates one database per service |
@@ -68,6 +68,7 @@ are idempotent; a message that fails twice goes to `<queue>.dead` (visible in th
 | `project.deleted` | Project | Issue (deletes its issues), Notification (deletes its notifications) |
 | `user.deactivated` | Identity | Issue (unassigns their open issues everywhere) |
 | `user.deleted` | Identity | Issue (same), Notification (deletes their notifications) |
+| `workflow.updated` | Project | Issue (moves issues of removed statuses, refreshes status categories) |
 | `issue.assigned`, `issue.status_changed` | Issue | Notification |
 
 ## Rules

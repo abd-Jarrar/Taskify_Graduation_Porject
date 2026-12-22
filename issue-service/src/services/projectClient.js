@@ -8,10 +8,14 @@ import { internalGet } from './serviceHttp.js';
  *    (MEMBERSHIP_CACHE_TTL_SECONDS), so a user who was just added never waits, and a removal or role change
  *    reaches this service within the TTL. Callers that must be exact pass { fresh: true }.
  *  - getIssueTypes: a project's issue types never change after creation, so they are cached for an hour.
+ *  - getWorkflow: statuses and arrows. A Manager can change them, so they are cached briefly
+ *    (WORKFLOW_TTL_MS) and dropped when "workflow.updated" arrives; status changes ask with { fresh: true }.
  */
 const MAX_ENTRIES = 5000;
 const membershipCache = new Map(); // `${projectId}:${userId}` -> { value, expires }
 const typesCache = new Map(); // projectId -> { types, expires }
+const workflowCache = new Map(); // projectId -> { workflow, expires }
+const WORKFLOW_TTL_MS = 30 * 1000;
 
 const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
 
@@ -47,4 +51,22 @@ export async function getIssueTypes(projectId) {
   return body.data;
 }
 
-export const forgetProject = (projectId) => typesCache.delete(projectId);
+export async function getWorkflow(projectId, { fresh = false } = {}) {
+  if (!fresh) {
+    const hit = workflowCache.get(projectId);
+    if (hit && hit.expires > Date.now()) return hit.workflow;
+  }
+  const { body } = await internalGet(config.PROJECT_SERVICE_URL, `/internal/projects/${projectId}/workflow`, 'project');
+  if (!body) throw projectNotFound();
+
+  if (workflowCache.size >= 500) workflowCache.clear();
+  workflowCache.set(projectId, { workflow: body, expires: Date.now() + WORKFLOW_TTL_MS });
+  return body;
+}
+
+export const forgetWorkflow = (projectId) => workflowCache.delete(projectId);
+
+export const forgetProject = (projectId) => {
+  typesCache.delete(projectId);
+  workflowCache.delete(projectId);
+};

@@ -1,6 +1,6 @@
 # Mini Jira - Project Service
 
-Projects, project members (per-project roles) and issue types. Owns the `projects`, `project_members` and
+Projects, project members (per-project roles), issue types and workflows (statuses and the allowed moves between them). Owns the `projects`, `project_members` and
 `issue_types` tables in its **own database** (`project_db`). Calls the Identity Service's `/internal` API to look up
 users by exact email and to embed names and avatars in its responses.
 
@@ -41,6 +41,7 @@ Internal (header `X-Internal-API-Key`, never routed by the gateway), for the Iss
 | GET | `/internal/projects/:id` | `{ id, key, name }` |
 | GET | `/internal/projects/:id/members/:userId` | `{ isMember, role, projectKey, ... }`. Is this user a member, and with which role? |
 | GET | `/internal/projects/:id/issue-types` | The project's types (cacheable forever: they never change) |
+| GET | `/internal/projects/:id/workflow` | The project's statuses and arrows (can change: cache briefly) |
 | GET | `/internal/stats` | `{ projects, memberships }` for the admin dashboard |
 
 ## Rules
@@ -50,10 +51,20 @@ Internal (header `X-Internal-API-Key`, never routed by the gateway), for the Iss
 - **Issue types** are chosen at creation only. `Task` is mandatory; `Bug` and `Story` may be removed; at most 10 custom types;
   names are unique per project (case-insensitive); `Subtask` (added by the system) and `Epic` are reserved.
   Default when `issueTypes` is omitted: Task, Bug, Story (+ Subtask).
+- **Workflow** (`src/domain/workflow.js`): each project designs its statuses and draws arrows between them.
+  An arrow from A to B means an issue in A may move to B; the arrows leaving a status are the only ways out of it.
+  A status has a `key` (never changes, stored on issues), a name, a colour and a category (`TODO`, `IN_PROGRESS`, `DONE`;
+  DONE statuses such as Done or Cancelled count as finished). Rules: 2-12 statuses, unique names, exactly one start status
+  (not DONE), at least one DONE status, every status reachable from the start. Default: To Do, In Progress, Done, every move allowed.
+  - `POST /projects` accepts `workflow: { statuses: [{ ref, name, color?, category, x?, y? }], start: ref, transitions: [{ from, to }] }`.
+    `ref` is any temporary text; the server gives keys from the names (`Code review` -> `CODE_REVIEW`).
+  - `GET /projects/:id/workflow` (any member) and `PUT /projects/:id/workflow` (Manager): same body plus
+    `replacements: { removedKey: ref }`. A saved status keeps its key when its `ref` is that key, so renaming keeps its issues.
+    Every removed status needs a replacement; the Issue Service moves the issues when it receives `workflow.updated`.
 - **Last Manager** can never be removed, demoted or leave. Enforced under a row lock, so two simultaneous requests can't both succeed.
 - **Names in responses:** users are embedded as `{ id, name, email?, avatarUrl }`. A deleted user shows as "Deleted user";
   if Identity is down, responses still work with `name: null` (member lookup, which needs Identity, answers 503).
-- **Events** (`src/events/publisher.js`, logged only until RabbitMQ exists): `member.added`, `member.removed`, `project.deleted`.
+- **Events** (`src/events/publisher.js`, logged only until RabbitMQ exists): `member.added`, `member.removed`, `project.deleted`, `workflow.updated`.
   The Issue Service will unassign a removed member's open issues and delete a deleted project's issues.
 - The warning before removing a member who has open issues needs the Issue Service and is added when it exists.
 

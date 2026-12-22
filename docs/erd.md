@@ -24,6 +24,8 @@ flowchart LR
     projects
     project_members
     issue_types
+    statuses
+    status_transitions
   end
   subgraph identity_db["identity_db (Identity Service)"]
     users
@@ -39,6 +41,8 @@ flowchart LR
   refresh_tokens --> users
   project_members --> projects
   issue_types --> projects
+  statuses --> projects
+  status_transitions --> statuses
   comments --> issues
   issues --> sprints
   sprint_extensions --> sprints
@@ -48,6 +52,7 @@ flowchart LR
   comments -. author_id .-> users
   issues -. project_id .-> projects
   issues -. type_id .-> issue_types
+  issues -. "status (key)" .-> statuses
   sprints -. project_id .-> projects
   notifications -. user_id .-> users
   notifications -. project_id .-> projects
@@ -101,6 +106,23 @@ erDiagram
     int max_sprint_days "1 to 90"
     timestamptz updated_at
   }
+  statuses {
+    uuid id PK
+    uuid project_id FK
+    varchar key "such as WAITING, never changes, unique in the project"
+    varchar name "unique in the project"
+    char color
+    varchar category "TODO, IN_PROGRESS or DONE"
+    int position
+    int x "place on the workflow map"
+    int y
+    boolean is_start "exactly one per project"
+  }
+  status_transitions {
+    uuid project_id PK, FK
+    varchar from_key PK, FK
+    varchar to_key PK, FK
+  }
   outbox {
     bigint id PK
     uuid event_id
@@ -122,6 +144,9 @@ erDiagram
 erDiagram
   projects ||--o{ project_members : "has"
   projects ||--o{ issue_types : "defines"
+  projects ||--o{ statuses : "has"
+  statuses ||--o{ status_transitions : "arrow from"
+  statuses ||--o{ status_transitions : "arrow to"
 
   projects {
     uuid id PK
@@ -164,6 +189,7 @@ erDiagram
 - The role is stored per project, so one person can be a Manager in one project and a Viewer in another.
 - Deleting a project deletes its members and issue types.
 - Issue type names are unique inside a project, ignoring upper and lower case.
+- **Workflow:** each project has its own `statuses` and the arrows between them (`status_transitions`). An arrow from A to B means an issue in A may move to B; the arrows leaving a status are the only ways out of it (a Manager may skip steps). Issues store the status `key`, which never changes, so a status can be renamed without touching its issues. The `category` tells the other services what a status means: statuses in the DONE category (Done, Cancelled, ...) count as finished.
 
 ## issue_db
 
@@ -184,7 +210,8 @@ erDiagram
     varchar title
     text description
     varchar priority "LOW, MEDIUM or HIGH"
-    varchar status "TODO, IN_PROGRESS or DONE"
+    varchar status "key of a status of the project's workflow"
+    varchar status_category "TODO, IN_PROGRESS or DONE"
     uuid assignee_id "optional, user id"
     uuid reporter_id "user id"
     uuid parent_id FK "optional, set for subtasks"

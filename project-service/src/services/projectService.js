@@ -1,5 +1,6 @@
 import { pool, query } from '../db/pool.js';
 import { buildIssueTypes } from '../domain/issueTypes.js';
+import { buildWorkflow } from '../domain/workflow.js';
 import {
   accessOf,
   canDeleteProject,
@@ -9,6 +10,7 @@ import {
 import { publish } from '../events/publisher.js';
 import { AppError, forbidden, notFound } from '../utils/errors.js';
 import { resolveUsers } from './identityClient.js';
+import { insertWorkflow, loadWorkflow, updateWorkflow as saveWorkflow } from './workflowService.js';
 
 export const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
 
@@ -52,8 +54,9 @@ export async function loadAccess(user, projectId, db = pool) {
 
 // ---------------------------------------------------------------- create
 
-export async function createProject(user, { name, key, description, issueTypes }) {
+export async function createProject(user, { name, key, description, issueTypes, workflow }) {
   const types = buildIssueTypes(issueTypes); // validates before touching the database
+  const flow = buildWorkflow(workflow);
 
   const client = await pool.connect();
   let projectId;
@@ -83,6 +86,7 @@ export async function createProject(user, { name, key, description, issueTypes }
         [projectId, t.name, t.icon, t.color, t.category, t.isSystem, t.position],
       );
     }
+    await insertWorkflow(client, projectId, flow);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -135,16 +139,28 @@ export async function listIssueTypes(user, projectId) {
 
 export async function getProject(user, projectId) {
   const { project, access } = await loadAccess(user, projectId);
-  const [{ rows: types }, { rows: count }] = await Promise.all([
+  const [{ rows: types }, { rows: count }, workflow] = await Promise.all([
     query('SELECT * FROM issue_types WHERE project_id = $1 ORDER BY position', [projectId]),
     query('SELECT COUNT(*)::int AS n FROM project_members WHERE project_id = $1', [projectId]),
+    loadWorkflow(projectId),
   ]);
   const users = await resolveUsers([project.created_by]);
   return toProject(project, users, {
     myRole: access.role,
     memberCount: count[0].n,
     issueTypes: types.map(toIssueType),
+    workflow,
   });
+}
+
+export async function getWorkflow(user, projectId) {
+  await loadAccess(user, projectId);
+  return loadWorkflow(projectId);
+}
+
+export async function updateWorkflow(user, projectId, body) {
+  const { access } = await loadAccess(user, projectId);
+  return saveWorkflow(user, access, projectId, body);
 }
 
 // ---------------------------------------------------------------- update / delete
@@ -166,7 +182,7 @@ export async function deleteProject(user, projectId) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('DELETE FROM projects WHERE id = $1', [projectId]); // members and types cascade
+    await client.query('DELETE FROM projects WHERE id = $1', [projectId]); // members, types and statuses cascade
     // The Issue Service deletes the project's issues, the Notification Service its notifications.
     await publish('project.deleted', { projectId, projectKey: project.key }, client);
     await client.query('COMMIT');

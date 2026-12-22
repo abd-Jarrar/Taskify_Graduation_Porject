@@ -51,11 +51,14 @@ export function assertTypeChangeAllowed(issue) {
   }
 }
 
+/** Finished = its status is in the DONE category (Done, Cancelled, ...). Old rows without a category used the key. */
+export const isDone = (issue) => (issue.status_category ?? issue.status) === 'DONE';
+
 export const progressOf = (children) => ({
   total: children.length,
-  done: children.filter((c) => c.status === 'DONE').length,
+  done: children.filter(isDone).length,
 });
 
-export const unfinishedCount = (children) => children.filter((c) => c.status !== 'DONE').length;
+export const unfinishedCount = (children) => children.filter((c) => !isDone(c)).length;
 
 export const formatKey = (projectKey, number) => `${projectKey}-${number}`;

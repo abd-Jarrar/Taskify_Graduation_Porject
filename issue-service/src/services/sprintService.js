@@ -155,14 +155,14 @@ export async function completeSprint(user, projectId, sprintId) {
     const sprint = await loadSprint(client, projectId, sprintId, { lock: true });
     if (sprint.status !== 'ACTIVE') throw conflict('SPRINT_NOT_ACTIVE', 'Only an active sprint can be completed');
     const { rows: parents } = await client.query(
-      'SELECT id, status FROM issues WHERE sprint_id = $1 AND parent_id IS NULL', [sprint.id],
+      'SELECT id, status_category FROM issues WHERE sprint_id = $1 AND parent_id IS NULL', [sprint.id],
     );
-    const unfinishedIds = parents.filter((p) => p.status !== 'DONE').map((p) => p.id);
+    const unfinishedIds = parents.filter((p) => p.status_category !== 'DONE').map((p) => p.id);
     if (unfinishedIds.length) {
       const { rows: returned } = await client.query(
         `UPDATE issues
          SET sprint_id = NULL, updated_at = now(),
-             assignee_id = CASE WHEN status <> 'DONE' THEN NULL ELSE assignee_id END
+             assignee_id = CASE WHEN status_category <> 'DONE' THEN NULL ELSE assignee_id END
          WHERE sprint_id = $1 AND (id = ANY($2::uuid[]) OR parent_id = ANY($2::uuid[]))
          RETURNING id, key`,
         [sprint.id, unfinishedIds],

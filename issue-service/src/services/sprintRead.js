@@ -7,7 +7,7 @@ export const SPRINT_SELECT = `
          s.started_at, s.completed_at, s.created_at,
          to_char(s.start_date, 'YYYY-MM-DD') AS start_date, to_char(s.end_date, 'YYYY-MM-DD') AS end_date,
          (SELECT COUNT(*)::int FROM issues i WHERE i.sprint_id = s.id AND i.parent_id IS NULL) AS issue_count,
-         (SELECT COUNT(*)::int FROM issues i WHERE i.sprint_id = s.id AND i.parent_id IS NULL AND i.status = 'DONE') AS done_count
+         (SELECT COUNT(*)::int FROM issues i WHERE i.sprint_id = s.id AND i.parent_id IS NULL AND i.status_category = 'DONE') AS done_count
   FROM sprints s`;
 
 export function mapSprint(r, today = todayString()) {

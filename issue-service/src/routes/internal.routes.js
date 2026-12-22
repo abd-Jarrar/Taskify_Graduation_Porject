@@ -18,7 +18,7 @@ router.get(
   validate({ params: internalMemberParamSchema }),
   asyncHandler(async (req, res) => {
     const { rows } = await query(
-      "SELECT COUNT(*)::int AS count FROM issues WHERE project_id = $1 AND assignee_id = $2 AND status <> 'DONE'",
+      "SELECT COUNT(*)::int AS count FROM issues WHERE project_id = $1 AND assignee_id = $2 AND status_category <> 'DONE'",
       [req.params.id, req.params.userId],
     );
     res.json({ projectId: req.params.id, userId: req.params.userId, count: rows[0].count });

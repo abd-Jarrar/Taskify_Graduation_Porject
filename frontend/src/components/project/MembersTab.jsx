@@ -84,7 +84,7 @@ function RemoveMemberDialog({ project, member, leaving, busy, onCancel, onConfir
   const { t } = useI18n();
   // Subtasks count too: the Issue Service unassigns every open issue of the person.
   const { data, error, loading } = useLoad(
-    () => get(`/projects/${project.id}/issues`, { assignee: member.userId, status: ['TODO', 'IN_PROGRESS'], includeSubtasks: 'true', sort: 'priority', pageSize: SHOWN_ISSUES }),
+    () => get(`/projects/${project.id}/issues`, { assignee: member.userId, statusCategory: ['TODO', 'IN_PROGRESS'], includeSubtasks: 'true', sort: 'priority', pageSize: SHOWN_ISSUES }),
     [project.id, member.userId],
   );
   const total = data?.pagination.total ?? 0;
