@@ -259,7 +259,7 @@ export async function listIssues(user, projectId, q) {
  */
 export async function listMyTasks(user, q) {
   const today = todayString();
-  const { whereSql, params } = myTasksFilter({ userId: user.id, today, projectId: q.projectId });
+  const { whereSql, params } = myTasksFilter({ userId: user.id, projectId: q.projectId });
   const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
   const { rows } = await query(
     `SELECT i.*, p.key AS parent_key, p.title AS parent_title,
@@ -267,9 +267,9 @@ export async function listMyTasks(user, q) {
             (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status_category = 'DONE') AS subtask_done
      FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
      WHERE ${whereSql}
-     ORDER BY ${myTasksOrderBy('$2')}
-     LIMIT $${params.length + 1}`,
-    [...params, MY_TASKS_LIMIT],
+     ORDER BY ${myTasksOrderBy(`$${params.length + 1}`)}
+     LIMIT $${params.length + 2}`,
+    [...params, today, MY_TASKS_LIMIT],
   );
 
   const projectIds = [...new Set(rows.map((r) => r.project_id))];

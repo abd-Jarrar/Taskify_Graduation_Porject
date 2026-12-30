@@ -20,11 +20,12 @@ export const myTasksOrderBy = (todayParam) =>
   `${urgencySql(todayParam)} ASC, ${SORTS.priority} DESC, i.due_date ASC NULLS LAST, i.updated_at DESC, i.key ASC`;
 
 /**
- * WHERE clause and parameters. $1 is the user, $2 is today; an optional project filter comes after.
+ * WHERE clause and parameters: $1 is the user, then the optional project filter.
  * Only open work counts: a DONE-category status (Done, Cancelled, ...) is finished.
+ * Today is not part of the filter; the caller adds it as the next parameter for myTasksOrderBy.
  */
-export function myTasksFilter({ userId, today, projectId }) {
-  const params = [userId, today];
+export function myTasksFilter({ userId, projectId }) {
+  const params = [userId];
   const where = ['i.assignee_id = $1', "i.status_category <> 'DONE'"];
   if (projectId) {
     params.push(projectId);

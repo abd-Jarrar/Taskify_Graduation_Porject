@@ -6,15 +6,15 @@ const USER = '11111111-1111-4111-8111-111111111111';
 const PROJECT = '22222222-2222-4222-8222-222222222222';
 
 test('only open issues assigned to the caller', () => {
-  const { whereSql, params } = myTasksFilter({ userId: USER, today: '2026-12-31' });
+  const { whereSql, params } = myTasksFilter({ userId: USER });
   assert.equal(whereSql, "i.assignee_id = $1 AND i.status_category <> 'DONE'");
-  assert.deepEqual(params, [USER, '2026-12-31']);
+  assert.deepEqual(params, [USER]);
 });
 
 test('an optional project filter adds a parameter, never raw text', () => {
-  const { whereSql, params } = myTasksFilter({ userId: USER, today: '2026-12-31', projectId: PROJECT });
-  assert.match(whereSql, /i\.project_id = \$3$/);
-  assert.deepEqual(params, [USER, '2026-12-31', PROJECT]);
+  const { whereSql, params } = myTasksFilter({ userId: USER, projectId: PROJECT });
+  assert.match(whereSql, /i\.project_id = \$2$/);
+  assert.deepEqual(params, [USER, PROJECT]);
   assert.ok(!whereSql.includes(PROJECT));
 });
 
