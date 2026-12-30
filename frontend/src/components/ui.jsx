@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useI18n } from '../i18n/index.jsx';
 import Icon from './Icon.jsx';
 import { statusOf } from '../lib/workflow.js';
+import { daysLeft, dueState } from '../lib/dueDates.js';
+import { formatDay, toDayString } from '../lib/dates.js';
 
 export function EmptyState({ icon = 'inbox', title, children }) {
   return (
@@ -166,6 +168,34 @@ export function TypeBadge({ type }) {
   return (
     <span className="type-badge" style={type.color ? { borderColor: type.color, color: type.color } : undefined}>
       {type.name}
+    </span>
+  );
+}
+
+/**
+ * An issue's due date, coloured by urgency: red when overdue, amber when due today or soon.
+ * Finished issues show the date plainly. `compact` (board cards) shows only the short date.
+ * "Today" is the person's own calendar day.
+ */
+export function DueBadge({ issue, compact = false }) {
+  const { t, lang } = useI18n();
+  if (!issue?.dueDate) return compact ? null : <span className="muted">{t('due.none')}</span>;
+  const today = toDayString();
+  const state = dueState(issue.dueDate, today, issue.statusCategory === 'DONE');
+  const date = formatDay(issue.dueDate, lang === 'ar' ? 'ar-u-nu-latn' : 'en-GB');
+  const left = daysLeft(issue.dueDate, today);
+  const hint = {
+    overdue: t('due.overdueBy', { n: -left }),
+    today: t('due.today'),
+    soon: t('due.inDays', { n: left }),
+    later: t('due.inDays', { n: left }),
+    done: t('due.finished'),
+  }[state];
+  return (
+    <span className={`due due-${state}`} title={`${t('due.label')}: ${date} · ${hint}`}>
+      <Icon name="clock" size={12} />
+      {compact && issue.dueDate.slice(0, 4) === today.slice(0, 4) ? date.replace(/\s?\d{4}$/, '') : date}
+      {!compact && (state === 'overdue' || state === 'today' || state === 'soon') && <span className="due-hint">{hint}</span>}
     </span>
   );
 }

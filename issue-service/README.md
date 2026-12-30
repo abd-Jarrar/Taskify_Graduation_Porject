@@ -83,6 +83,13 @@ progress, burndown, open issues of a member) reads the category, so a Cancelled 
 On `workflow.updated` the issues of removed statuses move to the chosen replacement and categories are refreshed (idempotent).
 Rules: `src/domain/workflowRules.js`.
 
+## Deadlines
+`issues.due_date` (migration `007_due_date.sql`) is an optional `YYYY-MM-DD` day on issues and subtasks, sent as `dueDate`
+(`null` clears it). Anyone who can create an issue may set it on creation; afterwards only a Manager edits it, like the other fields.
+Changes are recorded in the activity history (`ISSUE_UPDATED`, `changes.dueDate: { from, to }`).
+List filter `due=overdue|soon|none`: overdue means the date has passed, soon means today to 3 days ahead (`DUE_SOON_DAYS`);
+both leave out finished (DONE-category) issues. `sort=due` orders by date with undated issues last. "Today" is the server's UTC day.
+
 ## Board
 `GET /projects/:projectId/issues/board` (any member or admin) returns `{ sprint, columns: [{ status: { key, name, color, category }, total, issues[] }], limit }`:
 one column per status of the project's workflow, in its order, each with `{ total, issues[] }` with at most 50 cards (`total` is the real count). Filters: `priority`, `typeId`, `assignee` (`me`, `unassigned`, ids),

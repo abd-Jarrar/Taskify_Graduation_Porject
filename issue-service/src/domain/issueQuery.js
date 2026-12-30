@@ -11,6 +11,7 @@
  *   search?: string,      // matches title or key, case-insensitive
  *   includeSubtasks?: boolean,
  *   sprint?: 'none' | uuid  // 'none' = the backlog (not in any sprint), a uuid = that sprint's issues
+ *   due?: 'overdue' | 'soon' | 'none', today?: 'YYYY-MM-DD'   // deadlines; finished issues are never overdue or due soon
  * }
  */
 export const SORTS = {
@@ -21,7 +22,11 @@ export const SORTS = {
   // By category; inside one category buildOrderBy adds the order of the statuses on the workflow map.
   status: "CASE i.status_category WHEN 'TODO' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END",
   key: 'i.number',
+  due: 'i.due_date',
 };
+
+/** "Due soon" = open and due from today up to this many days ahead. */
+export const DUE_SOON_DAYS = 3;
 
 export const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
 
@@ -57,6 +62,14 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
   if (filters.sprint === 'none') where.push('i.sprint_id IS NULL');
   else if (filters.sprint) where.push(`i.sprint_id = ${add(filters.sprint)}::uuid`);
 
+  if (filters.due === 'none') where.push('i.due_date IS NULL');
+  else if (filters.due === 'overdue') {
+    where.push(`i.due_date < ${add(filters.today)}::date AND i.status_category <> 'DONE'`);
+  } else if (filters.due === 'soon') {
+    const p = add(filters.today);
+    where.push(`i.due_date BETWEEN ${p}::date AND ${p}::date + ${DUE_SOON_DAYS} AND i.status_category <> 'DONE'`);
+  }
+
   if (filters.search) {
     const p = add(`%${escapeLike(filters.search)}%`);
     where.push(`(i.title ILIKE ${p} OR i.key ILIKE ${p})`);
@@ -74,6 +87,8 @@ export function buildOrderBy(sort = 'created', order = 'desc', statusOrderParam 
   if (sort === 'backlog') return `${SORTS.priority} DESC, i.created_at ASC, i.number ASC`;
   const expr = SORTS[sort] ?? SORTS.created;
   const dir = order === 'asc' ? 'ASC' : 'DESC';
+  // Issues without a due date come last whichever way the list is sorted.
+  if (sort === 'due') return `i.due_date ${dir} NULLS LAST, i.number ${dir}`;
   const within = sort === 'status' && statusOrderParam ? `, array_position(${statusOrderParam}, i.status::text) ${dir}` : '';
   return `${expr} ${dir}${within}, i.number ${dir}`;
 }

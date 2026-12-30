@@ -303,6 +303,25 @@ try {
       r = await call('GET', `${base}?status=BOGUS`, { token: saraToken });
       check('an invalid filter value is rejected (400)', r.status === 400, JSON.stringify(r));
 
+      // deadlines (i1 is Done, i2 is In Progress)
+      r = await call('PATCH', `/api/issues/${i2}`, { token: omarToken, body: { dueDate: '2020-01-02' } });
+      check('Manager sets a due date', r.status === 200 && r.json?.dueDate === '2020-01-02', JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i1}`, { token: omarToken, body: { dueDate: '2020-01-01' } });
+      check('a due date on a finished issue is kept', r.status === 200 && r.json?.dueDate === '2020-01-01', JSON.stringify(r.json));
+
+      r = await call('PATCH', `/api/issues/${i1}`, { token: omarToken, body: { dueDate: '2020-13-45' } });
+      check('an invalid due date is rejected (400)', r.status === 400, JSON.stringify(r));
+
+      r = await call('GET', `${base}?due=overdue`, { token: saraToken });
+      check('due=overdue leaves out finished issues', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.key === i2, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?sort=due&order=asc`, { token: saraToken });
+      check('sort=due puts the earliest date first', r.status === 200 && r.json?.data?.[0]?.key === i1 && r.json?.data?.[1]?.key === i2, JSON.stringify(r.json));
+
+      r = await call('GET', `${base}?due=none`, { token: saraToken });
+      check('due=none gives issues without a date', r.status === 200 && r.json?.data?.length === 0, JSON.stringify(r.json));
+
       // admin: read-only outside the project
       r = await call('GET', `/api/issues/${i1}`, { token: adminToken });
       check('an admin outside the project can read issues', r.status === 200 && r.json?.permissions?.canEdit === false, JSON.stringify(r.json));

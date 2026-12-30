@@ -62,3 +62,11 @@ test('diffIssue records only real changes and never copies long text', () => {
   assert.equal(diffIssue(before, { title: 'Old' }, {}).assigneeChanged, false);
   assert.equal(diffIssue(before, {}, { assigneeId: null }).assigneeChanged, false);
 });
+
+test('diffIssue records due date changes, also setting and clearing one', () => {
+  const before = { title: 'T', priority: 'LOW', description: '', type_id: 't', assignee_id: null, due_date: '2026-12-31' };
+  assert.deepEqual(diffIssue(before, { dueDate: '2027-01-05' }).changes, { dueDate: { from: '2026-12-31', to: '2027-01-05' } });
+  assert.deepEqual(diffIssue(before, { dueDate: null }).changes, { dueDate: { from: '2026-12-31', to: null } });
+  assert.deepEqual(diffIssue({ ...before, due_date: null }, { dueDate: '2027-01-05' }).changes, { dueDate: { from: null, to: '2027-01-05' } });
+  assert.deepEqual(diffIssue(before, { dueDate: '2026-12-31' }).changes, {}); // same day: no change
+});

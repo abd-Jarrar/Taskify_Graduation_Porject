@@ -216,6 +216,7 @@ erDiagram
     uuid reporter_id "user id"
     uuid parent_id FK "optional, set for subtasks"
     uuid sprint_id FK "optional, empty = backlog"
+    date due_date "optional deadline"
     timestamptz created_at
     timestamptz updated_at
   }
