@@ -28,6 +28,7 @@ import { resolveUsers } from './identityClient.js';
 import { getIssueTypes, getMembership, getWorkflow } from './projectClient.js';
 import { getActiveSprint } from './sprintRead.js';
 import { todayString } from '../domain/sprintRules.js';
+import { MY_TASKS_LIMIT, myTasksFilter, myTasksOrderBy } from '../domain/myTasks.js';
 
 const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
 const issueNotFound = () => notFound('ISSUE_NOT_FOUND', 'Issue not found');
@@ -245,6 +246,58 @@ export async function listIssues(user, projectId, q) {
   return {
     data: rows.map((r) => mapIssue(r, { users, types })),
     pagination: { page: q.page, pageSize: q.pageSize, total: c[0].total, totalPages: Math.ceil(c[0].total / q.pageSize) },
+  };
+}
+
+/**
+ * "My tasks": the caller's open issues and subtasks in every project they belong to, most urgent first
+ * (order in domain/myTasks.js), at most MY_TASKS_LIMIT. Each one carries its project key and its status
+ * name and colour, because the page mixes projects with different workflows.
+ * Removing a member unassigns their open work through an event, so for the moment in between the
+ * membership is checked here as well and other projects are left out.
+ * Answer: { data, total, limit, today }
+ */
+export async function listMyTasks(user, q) {
+  const today = todayString();
+  const { whereSql, params } = myTasksFilter({ userId: user.id, today, projectId: q.projectId });
+  const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
+  const { rows } = await query(
+    `SELECT i.*, p.key AS parent_key, p.title AS parent_title,
+            (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id) AS subtask_total,
+            (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status_category = 'DONE') AS subtask_done
+     FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
+     WHERE ${whereSql}
+     ORDER BY ${myTasksOrderBy('$2')}
+     LIMIT $${params.length + 1}`,
+    [...params, MY_TASKS_LIMIT],
+  );
+
+  const projectIds = [...new Set(rows.map((r) => r.project_id))];
+  const projects = new Map(await Promise.all(projectIds.map(async (id) => {
+    const membership = await getMembership(id, user.id).catch((err) => {
+      if (err instanceof AppError && err.status === 404) return { isMember: false };
+      throw err;
+    });
+    if (!membership.isMember) return [id, null];
+    const [types, workflow] = await Promise.all([getIssueTypes(id), getWorkflow(id)]);
+    return [id, { types, workflow }];
+  })));
+  const visible = rows.filter((r) => projects.get(r.project_id));
+  const users = await resolveUsers(visible.flatMap((r) => [r.assignee_id, r.reporter_id]));
+
+  return {
+    data: visible.map((r) => {
+      const { types, workflow } = projects.get(r.project_id);
+      return {
+        ...mapIssue(r, { users, types }),
+        projectKey: r.project_key,
+        parentTitle: r.parent_title ?? null,
+        statusInfo: statusOut(findStatus(workflow, r.status)) ?? { key: r.status, name: r.status, color: null, category: r.status_category },
+      };
+    }),
+    total: c[0].total - (rows.length - visible.length),
+    limit: MY_TASKS_LIMIT,
+    today,
   };
 }
 
