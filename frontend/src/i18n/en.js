@@ -435,4 +435,18 @@ export default {
   "err.REPLACEMENT_REQUIRED": "Choose where the issues of each removed status should go.",
   "err.TRANSITION_NOT_ALLOWED": "The workflow does not allow this move. Follow the arrows on the workflow map.",
   "err.UNKNOWN_STATUS": "This status does not exist in the project.",
+  // ---- deadlines
+  "due.label": "Due date",
+  "due.none": "No due date",
+  "due.today": "Due today",
+  "due.inDays": "In {n} day(s)",
+  "due.overdueBy": "Overdue by {n} day(s)",
+  "due.finished": "Finished",
+  "due.any": "Any due date",
+  "due.filterOverdue": "Overdue",
+  "due.filterSoon": "Due in the next 3 days",
+  "due.filterNone": "No due date",
+  "due.sortSoonest": "Due date (soonest first)",
+  "activity.field.dueDate": "due date",
+  "activity.dueChange": "{from} → {to}",
 };

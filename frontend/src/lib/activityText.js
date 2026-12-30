@@ -2,7 +2,10 @@
  * One readable sentence for an activity-log entry (pure: translation and date formatting come in as arguments).
  * entry = { action, actor, issueKey, sprint, details } as the server returns it.
  */
-const FIELD_KEYS = { title: 'activity.field.title', priority: 'activity.field.priority', description: 'activity.field.description', type: 'activity.field.type' };
+const FIELD_KEYS = {
+  title: 'activity.field.title', priority: 'activity.field.priority', description: 'activity.field.description', type: 'activity.field.type',
+  dueDate: 'activity.field.dueDate',
+};
 
 export function activityText(entry, t, day = (d) => d) {
   const d = entry.details ?? {};
@@ -21,7 +24,8 @@ export function activityText(entry, t, day = (d) => d) {
       const changes = d.changes ?? {};
       const fields = Object.keys(changes).map((f) => t(FIELD_KEYS[f] ?? f)).join(', ');
       const prio = changes.priority ? ` (${t(`priority.${changes.priority.from}`)} → ${t(`priority.${changes.priority.to}`)})` : '';
-      return `${t('activity.issueUpdated', { who, key, fields })}${prio}`;
+      const dueChange = changes.dueDate ? ` (${t('activity.dueChange', { from: changes.dueDate.from ? day(changes.dueDate.from) : t('due.none'), to: changes.dueDate.to ? day(changes.dueDate.to) : t('due.none') })})` : '';
+      return `${t('activity.issueUpdated', { who, key, fields })}${prio}${dueChange}`;
     }
     case 'ISSUE_ASSIGNED':
       return d.to ? t('activity.assigned', { who, key, to: name(d.to) }) : t('activity.unassigned', { who, key });

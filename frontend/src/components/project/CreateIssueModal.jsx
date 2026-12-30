@@ -13,7 +13,7 @@ export default function CreateIssueModal({ project, members, canAssign, onClose,
   const { statuses, start } = project.workflow;
   const [form, setForm] = useState({
     title: '', description: '', typeId: standalone.find((x) => x.name === 'Task')?.id || standalone[0]?.id || '',
-    priority: 'MEDIUM', status: start, assigneeId: '',
+    priority: 'MEDIUM', status: start, assigneeId: '', dueDate: '',
   });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -25,6 +25,7 @@ export default function CreateIssueModal({ project, members, canAssign, onClose,
     setError(null);
     const body = { title: form.title.trim(), description: form.description, typeId: form.typeId, priority: form.priority };
     if (isManager && form.status !== start) body.status = form.status;
+    if (form.dueDate) body.dueDate = form.dueDate;
     if (canAssign && form.assigneeId) body.assigneeId = form.assigneeId;
     try {
       const created = await post(`/projects/${project.id}/issues`, body);
@@ -47,6 +48,9 @@ export default function CreateIssueModal({ project, members, canAssign, onClose,
           </Field>
           <Field label={t('issue.priority')}>
             <select value={form.priority} onChange={set('priority')}>{PRIORITIES.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}</select>
+          </Field>
+          <Field label={t('due.label')}>
+            <input type="date" value={form.dueDate} onChange={set('dueDate')} />
           </Field>
           {isManager && (
             <Field label={t('issue.status')}>

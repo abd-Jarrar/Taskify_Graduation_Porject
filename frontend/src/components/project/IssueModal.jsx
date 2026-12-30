@@ -4,7 +4,7 @@ import { useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
 import ActivityList from './ActivityList.jsx';
 import CommentsSection from './CommentsSection.jsx';
-import { ConfirmDialog, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, statusName, TypeBadge, UserChip } from '../ui.jsx';
+import { ConfirmDialog, DueBadge, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, statusName, TypeBadge, UserChip } from '../ui.jsx';
 import { nextStatuses, statusOf } from '../../lib/workflow.js';
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 
@@ -146,6 +146,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
           <dl className="props">
             <dt>{t('issue.assignee')}</dt><dd><UserChip user={issue.assignee} /></dd>
             <dt>{t('issue.reporter')}</dt><dd><UserChip user={issue.reporter} /></dd>
+            <dt>{t('due.label')}</dt><dd><DueBadge issue={issue} /></dd>
             <dt>{t('issue.created')}</dt><dd>{formatDate(issue.createdAt)}</dd>
             <dt>{t('issue.updated')}</dt><dd>{formatDate(issue.updatedAt)}</dd>
           </dl>
@@ -176,6 +177,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
             {issue.subtasks.map((s) => (
               <li key={s.key}>
                 <button type="button" className="link-btn" onClick={() => onOpen(s.key)}><span dir="ltr">{s.key}</span> {s.title}</button>
+                <DueBadge issue={s} compact />
                 <StatusBadge status={s.status} workflow={project.workflow} />
                 <UserChip user={s.assignee} />
               </li>
@@ -226,6 +228,7 @@ function EditForm({ issue, project, members, perms, onCancel, onSaved }) {
     priority: issue.priority,
     typeId: issue.type?.id || '',
     assigneeId: issue.assignee?.id || '',
+    dueDate: issue.dueDate || '',
   });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -240,6 +243,7 @@ function EditForm({ issue, project, members, perms, onCancel, onSaved }) {
     const body = { title: form.title.trim(), description: form.description, priority: form.priority };
     if (!isSubtask && form.typeId !== issue.type?.id) body.typeId = form.typeId;
     if (perms.canAssign && form.assigneeId !== (issue.assignee?.id || '')) body.assigneeId = form.assigneeId || null;
+    if (form.dueDate !== (issue.dueDate || '')) body.dueDate = form.dueDate || null; // empty clears it
     try {
       onSaved(await patch(`/issues/${issue.key}`, body));
     } catch (err) {
@@ -256,6 +260,9 @@ function EditForm({ issue, project, members, perms, onCancel, onSaved }) {
       <div className="form-row">
         <Field label={t('issue.priority')}>
           <select value={form.priority} onChange={set('priority')}>{PRIORITIES.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}</select>
+        </Field>
+        <Field label={t('due.label')}>
+          <input type="date" value={form.dueDate} onChange={set('dueDate')} />
         </Field>
         {!isSubtask && (
           <Field label={t('issue.type')}>

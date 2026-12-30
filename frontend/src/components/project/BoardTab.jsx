@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n/index.jsx';
 import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
 import { SprintActions, SprintDates } from './SprintParts.jsx';
-import { Avatar, ConfirmDialog, EmptyState, ErrorBox, PriorityIcon, Spinner, statusName, TypeBadge } from '../ui.jsx';
+import { Avatar, ConfirmDialog, DueBadge, EmptyState, ErrorBox, PriorityIcon, Spinner, statusName, TypeBadge } from '../ui.jsx';
 import { nextStatuses } from '../../lib/workflow.js';
 
 /**
@@ -204,6 +204,7 @@ export default function BoardTab({ project, members, canCreate, canAssign, canMa
                         {i.parentKey && <div className="muted small" dir="ltr"><Icon name="subtask" size={12} /> {i.parentKey}</div>}
                         <div className="card-issue-foot">
                           <PriorityIcon priority={i.priority} />
+                          <DueBadge issue={i} compact />
                           {i.subtasks?.total > 0 && (
                             <span className="subtask-count" title={t('issue.subtasks')}><Icon name="subtask" size={12} />{i.subtasks.done}/{i.subtasks.total}</span>
                           )}

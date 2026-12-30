@@ -9,7 +9,7 @@ const omar = { id: 'o', name: 'Omar' };
 const sara = { id: 's', name: 'Sara' };
 const ACTIONS = {
   ISSUE_CREATED: { details: { title: 'Login' } },
-  ISSUE_UPDATED: { details: { changes: { priority: { from: 'LOW', to: 'HIGH' }, description: true } } },
+  ISSUE_UPDATED: { details: { changes: { priority: { from: 'LOW', to: 'HIGH' }, description: true, dueDate: { from: '2026-12-01', to: null } } } },
   ISSUE_ASSIGNED: { details: { from: null, to: sara } },
   STATUS_CHANGED: { details: { from: 'TODO', to: 'DONE' } },
   ISSUE_DELETED: { details: { title: 'Old' } },
@@ -44,6 +44,10 @@ test('English sentences read right', () => {
   assert.equal(
     activityText({ action: 'SPRINT_EXTENDED', actor: omar, sprint: { name: 'Sprint 3' }, details: { from: 'a', to: 'b', reason: 'QA' } }, t, (x) => x.toUpperCase()),
     'Omar extended Sprint 3 from A to B (QA)',
+  );
+  assert.equal(
+    activityText({ action: 'ISSUE_UPDATED', actor: omar, issueKey: 'WEB-1', details: { changes: { dueDate: { from: null, to: '2027-01-05' } } } }, t, (x) => x),
+    'Omar edited WEB-1: due date (No due date → 2027-01-05)',
   );
   assert.equal(activityText({ action: 'MEMBER_LEFT_UNKNOWN', actor: null, details: {} }, t).includes('MEMBER_LEFT_UNKNOWN'), true);
 });

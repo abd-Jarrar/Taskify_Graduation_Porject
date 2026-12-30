@@ -4,7 +4,7 @@ import { useDebounced, useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
 import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
-import { EmptyState, ErrorBox, Pagination, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
+import { DueBadge, EmptyState, ErrorBox, Pagination, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
 
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 
@@ -20,6 +20,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
   const [typeId, setTypeId] = useState('');
   const [assignee, setAssignee] = useState('');
   const [includeSubtasks, setIncludeSubtasks] = useState(false);
+  const [due, setDue] = useState(''); // '', 'overdue', 'soon', 'none'
   const [sort, setSort] = useState('created');
   const [order, setOrder] = useState('desc');
   const [page, setPage] = useState(1);
@@ -28,14 +29,14 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
 
   const { data, error, loading, reload } = useLoad(
     () => get(`/projects/${project.id}/issues`, {
-      search: q, status, priority, typeId, assignee, includeSubtasks: includeSubtasks ? 'true' : undefined, sort, order, page, pageSize: 25,
+      search: q, status, priority, typeId, assignee, due: due || undefined, includeSubtasks: includeSubtasks ? 'true' : undefined, sort, order, page, pageSize: 25,
     }),
-    [project.id, q, status.join(), priority.join(), typeId, assignee, includeSubtasks, sort, order, page, refreshKey],
+    [project.id, q, status.join(), priority.join(), typeId, assignee, due, includeSubtasks, sort, order, page, refreshKey],
   );
 
   const resetPage = (fn) => (v) => { fn(v); setPage(1); };
-  const activeFilters = status.length || priority.length || typeId || assignee || search || includeSubtasks;
-  const clear = () => { setSearch(''); setStatus([]); setPriority([]); setTypeId(''); setAssignee(''); setIncludeSubtasks(false); setPage(1); };
+  const activeFilters = status.length || priority.length || typeId || assignee || due || search || includeSubtasks;
+  const clear = () => { setSearch(''); setStatus([]); setPriority([]); setTypeId(''); setAssignee(''); setDue(''); setIncludeSubtasks(false); setPage(1); };
 
   return (
     <div>
@@ -54,10 +55,17 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
           <option value="unassigned">{t('issue.unassigned')}</option>
           {members.map((m) => <option key={m.userId} value={m.userId}>{m.user.name || m.userId}</option>)}
         </select>
+        <select value={due} onChange={(e) => resetPage(setDue)(e.target.value)} aria-label={t('due.label')}>
+          <option value="">{t('due.any')}</option>
+          <option value="overdue">{t('due.filterOverdue')}</option>
+          <option value="soon">{t('due.filterSoon')}</option>
+          <option value="none">{t('due.filterNone')}</option>
+        </select>
         <select value={`${sort}:${order}`} onChange={(e) => { const [s, o] = e.target.value.split(':'); setSort(s); setOrder(o); setPage(1); }} aria-label={t('issues.sort')}>
           <option value="created:desc">{t('issues.sortNewest')}</option>
           <option value="created:asc">{t('issues.sortOldest')}</option>
           <option value="updated:desc">{t('issues.sortUpdated')}</option>
+          <option value="due:asc">{t('due.sortSoonest')}</option>
           <option value="priority:desc">{t('issues.sortPriority')}</option>
           <option value="status:asc">{t('issues.sortStatus')}</option>
           <option value="key:asc">{t('issues.sortKey')}</option>
@@ -84,7 +92,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
         <div className="table-wrap">
           <table className="table issues-table">
             <thead>
-              <tr><th>{t('issue.key')}</th><th>{t('issue.title')}</th><th>{t('issue.type')}</th><th>{t('issue.priority')}</th><th>{t('issue.status')}</th><th>{t('issue.assignee')}</th></tr>
+              <tr><th>{t('issue.key')}</th><th>{t('issue.title')}</th><th>{t('issue.type')}</th><th>{t('issue.priority')}</th><th>{t('issue.status')}</th><th>{t('due.label')}</th><th>{t('issue.assignee')}</th></tr>
             </thead>
             <tbody>
               {data.data.map((i) => (
@@ -98,6 +106,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
                   <td><TypeBadge type={i.type} /></td>
                   <td><PriorityBadge priority={i.priority} /></td>
                   <td><StatusBadge status={i.status} workflow={project.workflow} /></td>
+                  <td className="nowrap"><DueBadge issue={i} compact /></td>
                   <td><UserChip user={i.assignee} /></td>
                 </tr>
               ))}

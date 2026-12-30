@@ -435,4 +435,18 @@ export default {
   "err.REPLACEMENT_REQUIRED": "اختر إلى أين تنتقل مهام كل حالة محذوفة.",
   "err.TRANSITION_NOT_ALLOWED": "سير العمل لا يسمح بهذا الانتقال. اتبع الأسهم في خريطة سير العمل.",
   "err.UNKNOWN_STATUS": "هذه الحالة غير موجودة في المشروع.",
+  // ---- deadlines
+  "due.label": "تاريخ الاستحقاق",
+  "due.none": "بلا تاريخ استحقاق",
+  "due.today": "مستحقة اليوم",
+  "due.inDays": "بعد {n} يوم",
+  "due.overdueBy": "متأخرة {n} يوم",
+  "due.finished": "منتهية",
+  "due.any": "أي تاريخ استحقاق",
+  "due.filterOverdue": "متأخرة",
+  "due.filterSoon": "مستحقة خلال 3 أيام",
+  "due.filterNone": "بلا تاريخ استحقاق",
+  "due.sortSoonest": "تاريخ الاستحقاق (الأقرب أولًا)",
+  "activity.field.dueDate": "تاريخ الاستحقاق",
+  "activity.dueChange": "{from} ← {to}",
 };

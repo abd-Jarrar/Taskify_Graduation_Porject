@@ -28,6 +28,9 @@ export function diffIssue(before, body, { assigneeId } = {}) {
   if (body.title !== undefined && body.title !== before.title) changes.title = { from: before.title, to: body.title };
   if (body.priority !== undefined && body.priority !== before.priority) changes.priority = { from: before.priority, to: body.priority };
   if (body.description !== undefined && body.description !== before.description) changes.description = true;
+  if (body.dueDate !== undefined && (body.dueDate ?? null) !== (before.due_date ?? null)) {
+    changes.dueDate = { from: before.due_date ?? null, to: body.dueDate ?? null };
+  }
   if (body.typeId !== undefined && body.typeId !== before.type_id) changes.type = true;
   const assigneeChanged = assigneeId !== undefined && (assigneeId ?? null) !== (before.assignee_id ?? null);
   return { changes, assigneeChanged };

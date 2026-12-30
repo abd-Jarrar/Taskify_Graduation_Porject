@@ -417,3 +417,12 @@ textarea { width: 100%; resize: vertical; }
 .wf-problems { margin: .5rem 0 0; padding: .55rem .8rem .55rem 1.6rem; border-radius: var(--radius-sm); background: #fef3c7; color: #854d0e; font-size: .84rem; }
 .wf-replace { display: grid; grid-template-columns: auto 1fr; gap: .4rem .75rem; align-items: center; margin: .5rem 0 1rem; }
 .modal-xwide { max-width: 1000px; }
+
+/* ---- due dates (DueBadge in components/ui.jsx) ---- */
+.due { display: inline-flex; align-items: center; gap: .25rem; font-size: .76rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.due-overdue { color: #b91c1c; }
+.due-today, .due-soon { color: #a16207; }
+.due-done { color: var(--muted); text-decoration: line-through; text-decoration-color: #cbd5e1; }
+.due-hint { font-weight: 700; padding: 0 .45rem; border-radius: 999px; }
+.due-overdue .due-hint { background: #fee2e2; color: #b91c1c; }
+.due-today .due-hint, .due-soon .due-hint { background: #fef3c7; color: #a16207; }

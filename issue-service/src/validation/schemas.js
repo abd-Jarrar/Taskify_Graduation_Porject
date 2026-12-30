@@ -25,6 +25,10 @@ export const keyParamSchema = z.object({
     .regex(/^[A-Z][A-Z0-9]{1,9}-[1-9]\d{0,8}$/, 'Invalid issue key'),
 });
 
+// A calendar day, 'YYYY-MM-DD' (used by sprints and due dates).
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Invalid date');
+const dueDate = day.nullable().optional(); // null clears it
+
 const title = z.string().trim().min(1, 'Title is required').max(200);
 const description = z.string().max(20000);
 
@@ -35,6 +39,7 @@ export const createIssueSchema = z.object({
   priority: priority.default('MEDIUM'),
   status: status.optional(), // default: the workflow's start status
   assigneeId: uuid.nullable().optional(),
+  dueDate,
 });
 
 export const createSubtaskSchema = z.object({
@@ -42,6 +47,7 @@ export const createSubtaskSchema = z.object({
   description: description.default(''),
   priority: priority.default('MEDIUM'),
   assigneeId: uuid.nullable().optional(),
+  dueDate,
 });
 
 export const updateIssueSchema = z
@@ -51,6 +57,7 @@ export const updateIssueSchema = z
     priority: priority.optional(),
     typeId: uuid.optional(),
     assigneeId: uuid.nullable().optional(),
+    dueDate,
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Provide at least one field to update' });
 
@@ -72,7 +79,9 @@ export const listIssuesQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   includeSubtasks: boolString,
   sprint: z.union([z.literal('none'), uuid]).optional(),
-  sort: z.enum(['created', 'updated', 'priority', 'status', 'key', 'backlog']).default('created'),
+  // overdue = open and the due date has passed; soon = open and due within DUE_SOON_DAYS; none = no due date
+  due: z.enum(['overdue', 'soon', 'none']).optional(),
+  sort: z.enum(['created', 'updated', 'priority', 'status', 'key', 'backlog', 'due']).default('created'),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 
@@ -106,7 +115,6 @@ export const listCommentsQuerySchema = z.object({
 });
 
 // ---------------------------------------------------------------- sprints
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Invalid date');
 export const sprintParamSchema = z.object({ projectId: uuid, sprintId: uuid });
 export const createSprintSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(100),

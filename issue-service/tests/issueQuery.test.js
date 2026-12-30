@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildListFilter, buildOrderBy, escapeLike } from '../src/domain/issueQuery.js';
+import { buildListFilter, buildOrderBy, DUE_SOON_DAYS, escapeLike } from '../src/domain/issueQuery.js';
 
 const P = '11111111-1111-4111-8111-111111111111';
 const U = '22222222-2222-4222-8222-222222222222';
@@ -85,4 +85,23 @@ test('board order by column category: open columns show High first, finished one
   assert.match(boardOrderBy('TODO'), /CASE i\.priority WHEN 'HIGH' THEN 2.* DESC, i\.updated_at DESC/);
   assert.equal(boardOrderBy('IN_PROGRESS'), boardOrderBy('TODO'));
   assert.equal(boardOrderBy('DONE'), 'i.updated_at DESC, i.number DESC');
+});
+
+test('deadline filters: overdue and due soon skip finished issues; "none" has no due date', () => {
+  const today = '2026-12-31';
+  const over = buildListFilter({ projectId: 'p', userId: 'u', filters: { due: 'overdue', today } });
+  assert.match(over.whereSql, /i\.due_date < \$2::date AND i\.status_category <> 'DONE'/);
+  assert.deepEqual(over.params, ['p', today]);
+
+  const soon = buildListFilter({ projectId: 'p', userId: 'u', filters: { due: 'soon', today } });
+  assert.match(soon.whereSql, new RegExp(`i\\.due_date BETWEEN \\$2::date AND \\$2::date \\+ ${DUE_SOON_DAYS} AND i\\.status_category <> 'DONE'`));
+
+  const none = buildListFilter({ projectId: 'p', userId: 'u', filters: { due: 'none', today } });
+  assert.match(none.whereSql, /i\.due_date IS NULL/);
+  assert.deepEqual(none.params, ['p']); // today is only sent when it is used
+});
+
+test('sorting by due date puts issues without one last, both ways', () => {
+  assert.equal(buildOrderBy('due', 'asc'), 'i.due_date ASC NULLS LAST, i.number ASC');
+  assert.equal(buildOrderBy('due', 'desc'), 'i.due_date DESC NULLS LAST, i.number DESC');
 });

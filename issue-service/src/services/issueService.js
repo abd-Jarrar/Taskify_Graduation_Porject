@@ -27,6 +27,7 @@ import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/er
 import { resolveUsers } from './identityClient.js';
 import { getIssueTypes, getMembership, getWorkflow } from './projectClient.js';
 import { getActiveSprint } from './sprintRead.js';
+import { todayString } from '../domain/sprintRules.js';
 
 const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
 const issueNotFound = () => notFound('ISSUE_NOT_FOUND', 'Issue not found');
@@ -82,6 +83,7 @@ function mapIssue(r, { users, types }, { description = false } = {}) {
     reporter: users.get(r.reporter_id) ?? { id: r.reporter_id },
     parentKey: r.parent_key ?? null,
     sprintId: r.sprint_id ?? null,
+    dueDate: r.due_date ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -103,11 +105,12 @@ async function insertIssue(client, f) {
   const number = c[0].last_number;
   const { rows } = await client.query(
     `INSERT INTO issues (project_id, project_key, number, key, type_id, title, description, priority, status,
-                         status_category, assignee_id, reporter_id, parent_id, sprint_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
+                         status_category, assignee_id, reporter_id, parent_id, sprint_id, due_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
     [
       f.projectId, f.projectKey, number, formatKey(f.projectKey, number), f.typeId, f.title, f.description,
       f.priority, f.status.key, f.status.category, f.assigneeId, f.reporterId, f.parentId ?? null, f.sprintId ?? null,
+      f.dueDate ?? null,
     ],
   );
   return rows[0];
@@ -145,7 +148,7 @@ export async function createIssue(user, projectId, body) {
   const row = await inTransaction(async (client) => {
     const created = await insertIssue(client, {
       projectId, projectKey, typeId: type.id, title: body.title, description: body.description,
-      priority: body.priority, status, assigneeId, reporterId: user.id,
+      priority: body.priority, status, assigneeId, reporterId: user.id, dueDate: body.dueDate,
     });
     await announceAssigned(created, assigneeId, user.id, client);
     await logActivity(client, {
@@ -191,7 +194,7 @@ export async function createSubtask(user, parentKey, body) {
     const created = await insertIssue(client, {
       projectId: parent.project_id, projectKey: parent.project_key, typeId: subtaskType(types).id,
       title: body.title, description: body.description, priority: body.priority, status: startStatus(workflow),
-      assigneeId, reporterId: user.id, parentId: parent.id,
+      assigneeId, reporterId: user.id, parentId: parent.id, dueDate: body.dueDate,
       sprintId: await inheritableSprint(client, parent),
     });
     await announceAssigned(created, assigneeId, user.id, client);
@@ -214,6 +217,7 @@ export async function listIssues(user, projectId, q) {
     filters: {
       status: q.status, statusCategory: q.statusCategory, priority: q.priority, typeIds: q.typeId, assignee: q.assignee,
       search: q.search, includeSubtasks: q.includeSubtasks, sprint: q.sprint,
+      due: q.due, today: todayString(),
     },
   });
   const workflow = q.status?.length || q.sort === 'status' ? await getWorkflow(projectId) : null;
@@ -347,6 +351,7 @@ export async function updateIssue(user, key, body) {
   if (body.title !== undefined) set('title', body.title);
   if (body.description !== undefined) set('description', body.description);
   if (body.priority !== undefined) set('priority', body.priority);
+  if (body.dueDate !== undefined) set('due_date', body.dueDate);
   if (body.typeId !== undefined) {
     assertTypeChangeAllowed(row);
     assertStandaloneType(await getIssueTypes(row.project_id), body.typeId);
