@@ -26,6 +26,7 @@ export default function Layout({ children }) {
         <Link to="/" className="brand" aria-label={systemName}><Logo size={30} /></Link>
         <nav className="topnav">
           <NavLink to="/" end><Icon name="folder" size={16} />{t('nav.projects')}</NavLink>
+          <NavLink to="/my-tasks"><Icon name="check" size={16} />{t('nav.myTasks')}</NavLink>
           {user?.globalRole === 'ADMIN' && <NavLink to="/admin"><Icon name="shield" size={16} />{t('nav.admin')}</NavLink>}
         </nav>
         <div className="topbar-end">

@@ -7,6 +7,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
 import AdminSettingsPage from './pages/AdminSettingsPage.jsx';
 import AdminUsersPage from './pages/AdminUsersPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import MyTasksPage from './pages/MyTasksPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import ProjectPage from './pages/ProjectPage.jsx';
 import ProjectsPage from './pages/ProjectsPage.jsx';
@@ -44,6 +45,7 @@ export default function App() {
       <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
       <Route element={<RequireAuth />}>
         <Route path="/" element={<ProjectsPage />} />
+        <Route path="/my-tasks" element={<MyTasksPage />} />
         <Route path="/projects/:projectId" element={<ProjectPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/admin" element={<RequireAdmin><AdminDashboardPage /></RequireAdmin>} />

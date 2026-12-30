@@ -449,4 +449,16 @@ export default {
   "due.sortSoonest": "Due date (soonest first)",
   "activity.field.dueDate": "due date",
   "activity.dueChange": "{from} → {to}",
+  // ---- my tasks
+  'nav.myTasks': 'My tasks',
+  'myTasks.title': 'My tasks',
+  'myTasks.subtitle': 'Open work assigned to you in all your projects, most urgent first.',
+  'myTasks.project': 'Project',
+  'myTasks.allProjects': 'All projects',
+  'myTasks.empty': 'Nothing assigned to you',
+  'myTasks.emptyHint': 'Open issues and subtasks assigned to you will show up here.',
+  'myTasks.group.overdue': 'Overdue',
+  'myTasks.group.soon': 'Due soon',
+  'myTasks.group.rest': 'Everything else',
+  'myTasks.limited': 'Showing the {n} most urgent of {total} tasks.',
 };

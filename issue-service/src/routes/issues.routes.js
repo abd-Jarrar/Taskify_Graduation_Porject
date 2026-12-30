@@ -17,6 +17,7 @@ import {
   keyParamSchema,
   listCommentsQuerySchema,
   listIssuesQuerySchema,
+  myTasksQuerySchema,
   projectParamSchema,
   updateIssueSchema,
 } from '../validation/schemas.js';
@@ -49,6 +50,13 @@ projectIssues.get(
 // Mounted at /issues
 export const issueRoutes = Router();
 issueRoutes.use(authenticate);
+
+// "My tasks" (registered before /:key; "mine" is not a valid issue key anyway).
+issueRoutes.get(
+  '/mine',
+  validate({ query: myTasksQuerySchema }),
+  asyncHandler(async (req, res) => res.json(await issues.listMyTasks(req.user, req.query))),
+);
 
 issueRoutes.get(
   '/:key',

@@ -449,4 +449,16 @@ export default {
   "due.sortSoonest": "تاريخ الاستحقاق (الأقرب أولًا)",
   "activity.field.dueDate": "تاريخ الاستحقاق",
   "activity.dueChange": "{from} ← {to}",
+  // ---- my tasks
+  'nav.myTasks': 'مهامي',
+  'myTasks.title': 'مهامي',
+  'myTasks.subtitle': 'العمل المفتوح المسند إليك في كل مشاريعك، الأكثر إلحاحًا أولًا.',
+  'myTasks.project': 'المشروع',
+  'myTasks.allProjects': 'كل المشاريع',
+  'myTasks.empty': 'لا شيء مسند إليك',
+  'myTasks.emptyHint': 'ستظهر هنا المهام والمهام الفرعية المفتوحة المسندة إليك.',
+  'myTasks.group.overdue': 'متأخرة',
+  'myTasks.group.soon': 'مستحقة قريبًا',
+  'myTasks.group.rest': 'باقي المهام',
+  'myTasks.limited': 'يتم عرض أكثر {n} مهمة إلحاحًا من أصل {total}.',
 };

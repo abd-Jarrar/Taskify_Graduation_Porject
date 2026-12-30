@@ -85,6 +85,9 @@ export const listIssuesQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 
+// "My tasks": the caller's open work in every project, optionally one project only.
+export const myTasksQuerySchema = z.object({ projectId: uuid.optional() });
+
 // The board shows every status as a column, so it takes the list filters except status and paging.
 export const boardQuerySchema = listIssuesQuerySchema.pick({
   priority: true,
