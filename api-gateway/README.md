@@ -1,4 +1,4 @@
-# Mini Jira - API Gateway
+# Taskify - API Gateway
 
 The single entry point of the system. The frontend talks only to the gateway (`http://localhost:4000/api/...`).
 It verifies the JWT, applies rate limits, and forwards each request to the service that owns the path.

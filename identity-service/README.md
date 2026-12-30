@@ -1,6 +1,6 @@
-# Mini Jira - Identity Service
+# Taskify - Identity Service
 
-Authentication, user profiles and admin user management for the Mini Jira microservices project.
+Authentication, user profiles and admin user management for the Taskify microservices project.
 Owns the `users`, `refresh_tokens`, `admin_audit_log` and `system_settings` tables. Other services never touch this database; they use the `/internal` API.
 
 **Stack:** Node.js 20+ (ESM), Express 4, PostgreSQL 14+, JWT (HS256), bcrypt, zod.

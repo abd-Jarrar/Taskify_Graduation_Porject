@@ -1,7 +1,7 @@
 {
   "name": "identity-service",
   "version": "1.0.0",
-  "description": "Mini Jira - Identity Service (authentication, users, admin management)",
+  "description": "Taskify - Identity Service (authentication, users, admin management)",
   "type": "module",
   "private": true,
   "main": "src/server.js",

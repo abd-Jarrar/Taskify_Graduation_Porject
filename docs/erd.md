@@ -1,6 +1,6 @@
 # Database design (ERD)
 
-Mini Jira has four databases, one per service. The API Gateway stores nothing.
+Taskify has four databases, one per service. The API Gateway stores nothing.
 These diagrams follow the migration files in each service's `src/db/migrations/` folder. If you add a migration, update this page too.
 
 **How to read them:** PK = primary key, FK = foreign key, UK = unique. "Optional" means the column may be empty (NULL).

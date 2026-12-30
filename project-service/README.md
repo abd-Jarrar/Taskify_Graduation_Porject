@@ -1,4 +1,4 @@
-# Mini Jira - Project Service
+# Taskify - Project Service
 
 Projects, project members (per-project roles), issue types and workflows (statuses and the allowed moves between them). Owns the `projects`, `project_members` and
 `issue_types` tables in its **own database** (`project_db`). Calls the Identity Service's `/internal` API to look up

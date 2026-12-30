@@ -1,6 +1,6 @@
 import { useSystemSettings } from './SystemSettings.jsx';
 
-/** The Mini Jira mark: three board columns on an indigo tile. */
+/** The Taskify mark: three board columns on an indigo tile. */
 export function LogoMark({ size = 32 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">

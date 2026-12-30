@@ -1,4 +1,4 @@
-# Mini Jira - Frontend
+# Taskify - Frontend
 
 React 18 + Vite single-page app, in **English and Arabic** (the language switch is in the top bar and on the login pages;
 Arabic turns the whole layout right-to-left). It talks only to the API Gateway, under `/api`.
