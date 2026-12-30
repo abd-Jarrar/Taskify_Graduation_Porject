@@ -1,4 +1,4 @@
-# Mini Jira - Notification Service
+# Taskify - Notification Service
 
 In-app notifications. Owns the `notifications` and `processed_events` tables in its **own database** (`notification_db`).
 It has no HTTP dependency on other services: notifications are built from events received through RabbitMQ.

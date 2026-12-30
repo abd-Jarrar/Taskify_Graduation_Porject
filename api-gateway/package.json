@@ -1,7 +1,7 @@
 {
   "name": "api-gateway",
   "version": "1.0.0",
-  "description": "Mini Jira - API Gateway (single entry point: JWT verification, routing, rate limiting)",
+  "description": "Taskify - API Gateway (single entry point: JWT verification, routing, rate limiting)",
   "type": "module",
   "private": true,
   "main": "src/server.js",

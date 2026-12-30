@@ -1,5 +1,5 @@
 /*
- * Mini Jira look and feel. Plain CSS, no libraries, no external fonts (works offline).
+ * Taskify look and feel. Plain CSS, no libraries, no external fonts (works offline).
  * Logical properties (inline-start / inline-end) make the whole layout mirror by itself in Arabic (dir="rtl").
  */
 :root {

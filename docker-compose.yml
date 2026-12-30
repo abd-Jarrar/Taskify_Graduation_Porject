@@ -1,6 +1,6 @@
 # Layout (this file sits in the parent folder):
 #
-#   mini-jira/
+#   Taskify_Graduation_Porject/
 #     docker-compose.yml
 #     .env                (copy of .env.example with your real values; never commit it)
 #     db/init-databases.sql

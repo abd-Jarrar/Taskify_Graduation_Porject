@@ -1,4 +1,4 @@
-# Mini Jira
+# Taskify
 
 A simplified Jira built as microservices (graduation project).
 

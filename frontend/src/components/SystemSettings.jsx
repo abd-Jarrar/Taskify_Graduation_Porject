@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client.js';
 
 // Shown until the real values arrive, and kept if they cannot be read.
-const DEFAULTS = { systemName: 'Mini Jira', allowRegistration: true, maxSprintDays: 28 };
+const DEFAULTS = { systemName: 'Taskify', allowRegistration: true, maxSprintDays: 28 };
 
 const SystemSettingsContext = createContext(null);
 

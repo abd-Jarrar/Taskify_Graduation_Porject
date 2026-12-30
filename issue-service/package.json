@@ -1,7 +1,7 @@
 {
   "name": "issue-service",
   "version": "1.0.0",
-  "description": "Mini Jira - Issue Service (issues, subtasks, issue keys)",
+  "description": "Taskify - Issue Service (issues, subtasks, issue keys)",
   "type": "module",
   "private": true,
   "main": "src/server.js",

@@ -1,4 +1,4 @@
-# Mini Jira - Issue Service
+# Taskify - Issue Service
 
 Issues and subtasks, with automatic keys (PRJ-1, PRJ-2, ...). Owns the `issues` and `issue_counters` tables in its
 **own database** (`issue_db`). It never reads another service's data: membership, roles and issue types come from
