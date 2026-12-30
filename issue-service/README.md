@@ -25,6 +25,7 @@ Anyone who may not see a project or issue gets **404**, never 403.
 |---|---|---|---|
 | POST | `/projects/:projectId/issues` | Manager, Developer | `{ title, description?, typeId?, priority?, status?, assigneeId? }`. Defaults: type Task, priority Medium, the workflow's start status, unassigned. Only a Manager may start an issue in another status. Only a Manager may set `assigneeId`. The reporter is the caller |
 | GET | `/projects/:projectId/issues` | member or admin | Paginated list (see filters) |
+| GET | `/issues/mine?projectId` | any signed-in user | "My tasks": the caller's open issues and subtasks in all their projects, most urgent first (see below) |
 | GET | `/issues/:key` | member or admin | Details: fields, `subtasks`, `progress { total, done }`, `parent`, and `permissions` for the caller (what the UI may enable) |
 | PATCH | `/issues/:key` | Manager | `{ title?, description?, priority?, typeId?, assigneeId? }`. `assigneeId: null` unassigns. A subtask's type is fixed |
 | PATCH | `/issues/:key/status` | Manager, or the assigned Developer | `{ status: <key of a status of the project>, confirm? }`. A Developer may only follow an arrow of the project's workflow (**409 `TRANSITION_NOT_ALLOWED`** with `details.allowed`); a Manager may skip steps. Unknown key: 400 `UNKNOWN_STATUS`. Moving a parent to a DONE-category status with unfinished subtasks answers **409 `UNFINISHED_SUBTASKS`**; repeat with `confirm: true` to proceed (a warning, not a block). The parent is never completed automatically |
@@ -89,6 +90,14 @@ Rules: `src/domain/workflowRules.js`.
 Changes are recorded in the activity history (`ISSUE_UPDATED`, `changes.dueDate: { from, to }`).
 List filter `due=overdue|soon|none`: overdue means the date has passed, soon means today to 3 days ahead (`DUE_SOON_DAYS`);
 both leave out finished (DONE-category) issues. `sort=due` orders by date with undated issues last. "Today" is the server's UTC day.
+
+## My tasks
+`GET /issues/mine` returns `{ data, total, limit, today }`: issues and subtasks assigned to the caller whose status is not in the
+DONE category, at most 200 (`MY_TASKS_LIMIT`). Order (`src/domain/myTasks.js`): overdue first, then due within 3 days, then
+the rest; inside each group High priority first, then the earliest due date (none last), then the most recently updated.
+Each item is the normal list item plus `projectKey`, `parentTitle` and `statusInfo { key, name, color, category }`, because one
+page mixes projects with different workflows. Removing a member unassigns their open work through an event; until that
+arrives, projects the caller no longer belongs to are left out. `projectId` limits the list to one project.
 
 ## Board
 `GET /projects/:projectId/issues/board` (any member or admin) returns `{ sprint, columns: [{ status: { key, name, color, category }, total, issues[] }], limit }`:

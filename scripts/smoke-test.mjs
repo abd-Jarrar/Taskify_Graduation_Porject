@@ -691,6 +691,24 @@ try {
         const f2 = r.json?.key;
         await call('PATCH', `/api/issues/${f1}`, { token: omarToken, body: { assigneeId: saraId } });
 
+        // My tasks: open work assigned to the caller in every project, most urgent first
+        await call('PATCH', `/api/issues/${f2}`, { token: omarToken, body: { dueDate: '2020-01-01' } });
+        r = await call('GET', '/api/issues/mine', { token: saraToken });
+        const mine = r.json?.data ?? [];
+        const at = (k) => mine.findIndex((x) => x.key === k);
+        check(
+          'my tasks: both assigned issues, the overdue one first, with project key and status name',
+          r.status === 200 && at(f2) >= 0 && at(f1) > at(f2) && mine[at(f1)].projectKey === wfKey && mine[at(f1)].statusInfo?.name === 'Waiting',
+          JSON.stringify(r.json),
+        );
+        check('my tasks: only open work assigned to the caller', mine.every((x) => x.assignee?.id === saraId && x.statusCategory !== 'DONE'), JSON.stringify(mine.map((x) => [x.key, x.status])));
+        r = await call('GET', `/api/issues/mine?projectId=${wfId}`, { token: saraToken });
+        check('my tasks: filter by project', r.status === 200 && r.json?.total === 2 && r.json?.data?.length === 2, JSON.stringify(r.json));
+        r = await call('GET', '/api/issues/mine', { token: omarToken });
+        check('my tasks: other people\'s work is not listed', r.status === 200 && !r.json?.data?.some((x) => x.key === f1 || x.key === f2), JSON.stringify(r.json));
+        r = await call('GET', '/api/issues/mine?projectId=nope', { token: saraToken });
+        check('my tasks: an invalid project id is rejected (400)', r.status === 400, JSON.stringify(r));
+
         r = await call('GET', `/api/issues/${f1}`, { token: saraToken });
         check('workflow: the issue lists where its assignee may move it', r.status === 200 && r.json?.permissions?.nextStatuses?.join() === 'PROCESSING,CHECKING', JSON.stringify(r.json?.permissions));
         r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'DONE' } });
@@ -705,6 +723,8 @@ try {
         check('workflow: Processing -> Cancelled, which counts as finished', r.status === 200 && r.json?.status === 'CANCELLED' && r.json?.statusCategory === 'DONE', JSON.stringify(r.json));
         r = await call('PATCH', `/api/issues/${f2}/status`, { token: omarToken, body: { status: 'DONE' } });
         check('workflow: a Manager may skip steps (Waiting -> Done)', r.status === 200 && r.json?.status === 'DONE', JSON.stringify(r));
+        r = await call('GET', `/api/issues/mine?projectId=${wfId}`, { token: saraToken });
+        check('my tasks: finished work (Done, Cancelled) drops off the list', r.status === 200 && r.json?.data?.length === 0, JSON.stringify(r.json));
 
         r = await call('GET', `${wfBase}?statusCategory=DONE`, { token: omarToken });
         check('workflow: filtering by status type finds Done and Cancelled', r.status === 200 && r.json?.pagination?.total === 2, JSON.stringify(r.json?.pagination));

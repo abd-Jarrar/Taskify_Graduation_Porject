@@ -18,8 +18,9 @@ to the gateway, so no CORS setup is needed.
 |---|---|
 | Login / Sign up | Register, log in; the session refreshes itself and ends cleanly when it cannot |
 | Projects | Your projects (admins can switch to all projects), search, create a project with its issue types (Task, Bug, Story and up to 10 of your own) and its workflow, drawn as a map: boxes are statuses, arrows the allowed moves |
+| My tasks | Every open issue and subtask assigned to you, across all your projects, in three groups: overdue, due within 3 days, everything else. Inside a group High priority comes first, then the earliest due date. Filter by project; click a task to open it in its project |
 | Project > Board | One column per status of the project's workflow. Drag a card to change its status (only the columns its workflow allows light up); every card also has a "move to" menu, listing only allowed statuses, for keyboards and touch screens. Filters: search, assignee, priority, type, subtasks. A Manager moves any card, a Developer only the cards assigned to them, a Viewer none |
-| Project > Issues | Filters (status, priority, type, assignee incl. "me" and "unassigned", search), sort, pagination, show subtasks, create an issue |
+| Project > Issues | Filters (status, priority, type, assignee incl. "me" and "unassigned", due date, search), sort, pagination, show subtasks, create an issue |
 | Issue window | Details, edit (Manager), change status (the assignee along the workflow's arrows; a Manager may also skip steps) with the "unfinished subtasks" warning, subtasks with progress, delete (Manager) with confirmation |
 | Project > Members | Add by exact email with a preview and role, change role, remove, leave (with a warning listing the open issues that will become unassigned) |
 | Project > Settings | Edit name and description (Manager), delete the project by typing its key (Manager / admin) |
