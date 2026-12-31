@@ -21,13 +21,6 @@ export function groupTasks(tasks, today) {
   return TASK_GROUPS.filter((g) => byGroup[g].length).map((id) => ({ id, tasks: byGroup[id] }));
 }
 
-/** The projects the tasks come from, for the filter: [{ id, key, name }] sorted by name. */
-export function taskProjects(tasks, names = new Map()) {
-  const seen = new Map();
-  for (const task of tasks) {
-    if (!seen.has(task.projectId)) {
-      seen.set(task.projectId, { id: task.projectId, key: task.projectKey, name: names.get(task.projectId) ?? task.projectKey });
-    }
-  }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
+/** The server's projects ({ id, key, count }) with their names (the key when it is unknown), sorted by name. */
+export const nameProjects = (projects, names = new Map()) =>
+  projects.map((p) => ({ ...p, name: names.get(p.id) ?? p.key })).sort((a, b) => a.name.localeCompare(b.name));

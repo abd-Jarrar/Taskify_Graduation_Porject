@@ -33,15 +33,30 @@ export const lookupByEmail = (email) => get(`/internal/users/lookup?email=${enco
 const deletedUser = (id) => ({ id, name: 'Deleted user', email: null, avatarUrl: null, isActive: false, deleted: true });
 const unavailableUser = (id) => ({ id, name: null, email: null, avatarUrl: null, isActive: null, unavailable: true });
 
+// Names and avatars are asked for on almost every request, so found users are kept for a few seconds.
+const USER_TTL_MS = 10 * 1000;
+const MAX_USERS = 5000;
+const userCache = new Map(); // id -> { user, expires }
+
+export const forgetUser = (id) => userCache.delete(id);
+
 /** @returns {Promise<Map<string, object>>} id -> user summary (placeholders for deleted / unavailable users) */
 export async function resolveUsers(ids) {
-  const unique = [...new Set(ids.filter(Boolean))];
   const map = new Map();
-  for (let i = 0; i < unique.length; i += 100) {
-    const chunk = unique.slice(i, i + 100);
+  const missing = [];
+  const now = Date.now();
+  for (const id of new Set(ids.filter(Boolean))) {
+    const hit = userCache.get(id);
+    if (hit && hit.expires > now) map.set(id, hit.user);
+    else missing.push(id);
+  }
+  for (let i = 0; i < missing.length; i += 100) {
+    const chunk = missing.slice(i, i + 100);
     try {
       const body = await get(`/internal/users?ids=${chunk.join(',')}`);
       const found = new Map((body?.data ?? []).map((u) => [u.id, u]));
+      if (userCache.size > MAX_USERS) userCache.clear();
+      for (const u of found.values()) userCache.set(u.id, { user: u, expires: Date.now() + USER_TTL_MS });
       for (const id of chunk) map.set(id, found.get(id) ?? deletedUser(id));
     } catch {
       for (const id of chunk) map.set(id, unavailableUser(id));

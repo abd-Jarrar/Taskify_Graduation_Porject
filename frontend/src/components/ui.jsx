@@ -4,13 +4,14 @@ import Icon from './Icon.jsx';
 import { statusOf } from '../lib/workflow.js';
 import { daysLeft, dueState } from '../lib/dueDates.js';
 import { formatDay, toDayString } from '../lib/dates.js';
+import { scoreLevel } from '../lib/report.js';
 
 export function EmptyState({ icon = 'inbox', title, children }) {
   return (
     <div className="empty">
       <span className="empty-icon"><Icon name={icon} size={26} /></span>
       <strong>{title}</strong>
-      {children && <p>{children}</p>}
+      {children && <div className="empty-text">{children}</div>}
     </div>
   );
 }
@@ -196,6 +197,19 @@ export function DueBadge({ issue, compact = false }) {
       <Icon name="clock" size={12} />
       {compact && issue.dueDate.slice(0, 4) === today.slice(0, 4) ? date.replace(/\s?\d{4}$/, '') : date}
       {!compact && (state === 'overdue' || state === 'today' || state === 'soon') && <span className="due-hint">{hint}</span>}
+    </span>
+  );
+}
+
+/** Smart priority: the server's score { total, priority, time }; the parts are in the tooltip, or beside it with `explain`. */
+export function ScoreBadge({ score, explain = false }) {
+  const { t } = useI18n();
+  if (!score) return <span className="muted">–</span>;
+  const parts = t('score.parts', { priority: score.priority, time: score.time });
+  return (
+    <span className="score-wrap" title={parts}>
+      <span className={`score score-${scoreLevel(score.total)}`}>{score.total}</span>
+      {explain && <span className="muted small">{parts}</span>}
     </span>
   );
 }

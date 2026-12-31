@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
+import { dispatch } from '../events/handlers.js';
 import { requireInternalKey } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { loadWorkflow } from '../services/workflowService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notFound } from '../utils/errors.js';
-import { idParamSchema, memberParamSchema } from '../validation/schemas.js';
+import { idParamSchema, internalEventSchema, memberParamSchema } from '../validation/schemas.js';
 
 /*
  * Service-to-service endpoints (header X-Internal-API-Key). Reachable only inside the
@@ -26,6 +27,21 @@ router.get(
     const { rows } = await query('SELECT id, key, name FROM projects WHERE id = $1', [req.params.id]);
     if (!rows[0]) throw notFound('PROJECT_NOT_FOUND', 'Project not found');
     res.json(rows[0]);
+  }),
+);
+
+// Everyone in the project, for the Issue Service's workload analysis.
+router.get(
+  '/projects/:id/members',
+  validate({ params: idParamSchema }),
+  asyncHandler(async (req, res) => {
+    const { rows: p } = await query('SELECT id FROM projects WHERE id = $1', [req.params.id]);
+    if (!p[0]) throw notFound('PROJECT_NOT_FOUND', 'Project not found');
+    const { rows } = await query(
+      'SELECT user_id, role FROM project_members WHERE project_id = $1 ORDER BY joined_at, user_id',
+      [req.params.id],
+    );
+    res.json({ data: rows.map((r) => ({ userId: r.user_id, role: r.role })) });
   }),
 );
 
@@ -80,6 +96,13 @@ router.get(
     );
     res.json(rows[0]);
   }),
+);
+
+// Events from the other services when there is no RabbitMQ.
+router.post(
+  '/events',
+  validate({ body: internalEventSchema }),
+  asyncHandler(async (req, res) => res.json(await dispatch(req.body.event, req.body.payload))),
 );
 
 export default router;

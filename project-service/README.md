@@ -39,6 +39,7 @@ Internal (header `X-Internal-API-Key`, never routed by the gateway), for the Iss
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/internal/projects/:id` | `{ id, key, name }` |
+| GET | `/internal/projects/:id/members` | `{ data: [{ userId, role }] }`. Everyone in the project (workload analysis) |
 | GET | `/internal/projects/:id/members/:userId` | `{ isMember, role, projectKey, ... }`. Is this user a member, and with which role? |
 | GET | `/internal/projects/:id/issue-types` | The project's types (cacheable forever: they never change) |
 | GET | `/internal/projects/:id/workflow` | The project's statuses and arrows (can change: cache briefly) |
@@ -64,9 +65,9 @@ Internal (header `X-Internal-API-Key`, never routed by the gateway), for the Iss
 - **Last Manager** can never be removed, demoted or leave. Enforced under a row lock, so two simultaneous requests can't both succeed.
 - **Names in responses:** users are embedded as `{ id, name, email?, avatarUrl }`. A deleted user shows as "Deleted user";
   if Identity is down, responses still work with `name: null` (member lookup, which needs Identity, answers 503).
-- **Events** (`src/events/publisher.js`, logged only until RabbitMQ exists): `member.added`, `member.removed`, `project.deleted`, `workflow.updated`.
-  The Issue Service will unassign a removed member's open issues and delete a deleted project's issues.
-- The warning before removing a member who has open issues needs the Issue Service and is added when it exists.
+- **Events** (`src/events/publisher.js`, through the outbox to RabbitMQ or directly over HTTP): `member.added`, `member.removed`, `project.deleted`, `workflow.updated`.
+  The Issue Service unassigns a removed member's open issues and deletes a deleted project's issues.
+  Handled: `user.deleted` removes the person from every project. If they were the only Manager, an admin can add another.
 
 ## Project structure
 ```
@@ -78,6 +79,6 @@ src/
   routes/      projects.routes.js, internal.routes.js
   services/    projectService, memberService, identityClient
   validation/  zod schemas
-  events/      publisher (broker hook)
+  events/      publisher (outbox), broker (RabbitMQ), http (without RabbitMQ), handlers
 tests/         unit tests (node:test)
 ```

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '../../api/client.js';
 import { useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
+import AssigneeHint from './AssigneeHint.jsx';
 import ActivityList from './ActivityList.jsx';
 import CommentsSection from './CommentsSection.jsx';
-import { ConfirmDialog, DueBadge, ErrorBox, Field, Modal, PriorityBadge, Spinner, StatusBadge, statusName, TypeBadge, UserChip } from '../ui.jsx';
+import { ConfirmDialog, DueBadge, ErrorBox, Field, Modal, PriorityBadge, ScoreBadge, Spinner, StatusBadge, statusName, TypeBadge, UserChip } from '../ui.jsx';
 import { nextStatuses, statusOf } from '../../lib/workflow.js';
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 
@@ -147,6 +148,7 @@ export default function IssueModal({ issueKey, project, members, onOpen, onClose
             <dt>{t('issue.assignee')}</dt><dd><UserChip user={issue.assignee} /></dd>
             <dt>{t('issue.reporter')}</dt><dd><UserChip user={issue.reporter} /></dd>
             <dt>{t('due.label')}</dt><dd><DueBadge issue={issue} /></dd>
+            {issue.score && <><dt>{t('score.label')}</dt><dd><ScoreBadge score={issue.score} explain /></dd></>}
             <dt>{t('issue.created')}</dt><dd>{formatDate(issue.createdAt)}</dd>
             <dt>{t('issue.updated')}</dt><dd>{formatDate(issue.updatedAt)}</dd>
           </dl>
@@ -273,8 +275,9 @@ function EditForm({ issue, project, members, perms, onCancel, onSaved }) {
           <Field label={t('issue.assignee')}>
             <select value={form.assigneeId} onChange={set('assigneeId')}>
               <option value="">{t('issue.unassigned')}</option>
-              {members.map((m) => <option key={m.userId} value={m.userId}>{m.user.name || m.userId}</option>)}
+              {members.filter((m) => m.user.isActive !== false || m.userId === issue.assignee?.id).map((m) => <option key={m.userId} value={m.userId}>{m.user.name || m.userId}</option>)}
             </select>
+            <AssigneeHint projectId={project.id} value={form.assigneeId} onPick={(id) => setForm((f) => ({ ...f, assigneeId: id }))} />
           </Field>
         )}
       </div>

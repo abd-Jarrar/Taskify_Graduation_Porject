@@ -4,7 +4,7 @@ import { useDebounced, useLoad } from '../../api/hooks.js';
 import { useI18n } from '../../i18n/index.jsx';
 import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
-import { DueBadge, EmptyState, ErrorBox, Pagination, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
+import { DueBadge, EmptyState, ErrorBox, Pagination, PriorityBadge, ScoreBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
 
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 
@@ -65,6 +65,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
           <option value="created:desc">{t('issues.sortNewest')}</option>
           <option value="created:asc">{t('issues.sortOldest')}</option>
           <option value="updated:desc">{t('issues.sortUpdated')}</option>
+          <option value="score:desc">{t('score.sort')}</option>
           <option value="due:asc">{t('due.sortSoonest')}</option>
           <option value="priority:desc">{t('issues.sortPriority')}</option>
           <option value="status:asc">{t('issues.sortStatus')}</option>
@@ -92,7 +93,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
         <div className="table-wrap">
           <table className="table issues-table">
             <thead>
-              <tr><th>{t('issue.key')}</th><th>{t('issue.title')}</th><th>{t('issue.type')}</th><th>{t('issue.priority')}</th><th>{t('issue.status')}</th><th>{t('due.label')}</th><th>{t('issue.assignee')}</th></tr>
+              <tr><th>{t('issue.key')}</th><th>{t('issue.title')}</th><th>{t('issue.type')}</th><th>{t('issue.priority')}</th><th>{t('issue.status')}</th><th>{t('due.label')}</th><th title={t('score.help')}>{t('score.label')}</th><th>{t('issue.assignee')}</th></tr>
             </thead>
             <tbody>
               {data.data.map((i) => (
@@ -107,6 +108,7 @@ export default function IssuesTab({ project, members, canCreate, canAssign, refr
                   <td><PriorityBadge priority={i.priority} /></td>
                   <td><StatusBadge status={i.status} workflow={project.workflow} /></td>
                   <td className="nowrap"><DueBadge issue={i} compact /></td>
+                  <td><ScoreBadge score={i.score} /></td>
                   <td><UserChip user={i.assignee} /></td>
                 </tr>
               ))}

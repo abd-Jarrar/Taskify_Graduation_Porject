@@ -1,7 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext.jsx';
 import Layout from './components/Layout.jsx';
-import { Spinner } from './components/ui.jsx';
+import { ErrorBox, Spinner } from './components/ui.jsx';
 import AdminAuditPage from './pages/AdminAuditPage.jsx';
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
 import AdminSettingsPage from './pages/AdminSettingsPage.jsx';
@@ -15,9 +15,10 @@ import RegisterPage from './pages/RegisterPage.jsx';
 import { useI18n } from './i18n/index.jsx';
 
 function RequireAuth() {
-  const { user, loading } = useAuth();
+  const { user, loading, startError, retryStart } = useAuth();
   const location = useLocation();
   if (loading) return <Spinner />;
+  if (startError) return <div className="page"><ErrorBox error={startError} onRetry={retryStart} /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
   return <Layout><Outlet /></Layout>;
 }

@@ -18,11 +18,17 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
   INTERNAL_API_KEY: z.string().min(16, 'must be at least 16 characters'),
   REGISTER_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(10),
+  INTERNAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(6000),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(1), // proxies in front: the gateway
   CORS_ORIGIN: z.string().default('*'),
   UPLOAD_DIR: z.string().default('uploads'),
   AUTO_MIGRATE: bool,
-  // Optional. Without it events are only logged (no broker needed for local development).
+  // Only used without RABBITMQ_URL: events are then sent to these services directly.
+  PROJECT_SERVICE_URL: z.string().url().default('http://localhost:4002').transform((v) => v.replace(/\/+$/, '')),
+  ISSUE_SERVICE_URL: z.string().url().default('http://localhost:4003').transform((v) => v.replace(/\/+$/, '')),
+  NOTIFICATION_SERVICE_URL: z.string().url().default('http://localhost:4004').transform((v) => v.replace(/\/+$/, '')),
+  // Optional. Without it events go straight to the consuming services over HTTP.
   RABBITMQ_URL: z.string().regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://').or(z.literal('')).optional().transform((v) => v || undefined),
   ADMIN_NAME: z.string().default('System Admin'),
   ADMIN_EMAIL: z.string().email().optional(),

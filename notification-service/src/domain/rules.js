@@ -47,6 +47,19 @@ export function notificationsFor(event, p) {
         },
       }));
     }
+    // The Issue Service sends each of these once per assignee and due date.
+    case 'issue.due_tomorrow':
+    case 'issue.overdue': {
+      if (!p.assigneeId) return [];
+      const overdue = event === 'issue.overdue';
+      return [{
+        userId: p.assigneeId,
+        type: overdue ? 'ISSUE_OVERDUE' : 'ISSUE_DUE_TOMORROW',
+        projectId: p.projectId ?? null,
+        message: overdue ? `${p.issueKey} is overdue (it was due on ${p.dueDate})` : `${p.issueKey} is due tomorrow (${p.dueDate})`,
+        data: { projectId: p.projectId, issueKey: p.issueKey, dueDate: p.dueDate },
+      }];
+    }
     case 'comment.created': {
       const mentioned = [...new Set(p.mentionedIds ?? [])].filter((id) => id && id !== p.authorId);
       const out = mentioned.map((userId) => mention(userId, p));
@@ -79,4 +92,4 @@ const mention = (userId, p) => ({
   data: { projectId: p.projectId, issueKey: p.issueKey, commentId: p.commentId },
 });
 
-export const HANDLED_EVENTS = ['member.added', 'issue.assigned', 'issue.status_changed', 'comment.created', 'comment.mention_added', 'project.deleted', 'user.deleted'];
+export const HANDLED_EVENTS = ['member.added', 'issue.assigned', 'issue.status_changed', 'issue.due_tomorrow', 'issue.overdue', 'comment.created', 'comment.mention_added', 'project.deleted', 'user.deleted'];

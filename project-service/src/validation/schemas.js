@@ -68,3 +68,9 @@ export const listMembersQuerySchema = z.object({
 export const lookupQuerySchema = z.object({ email });
 export const addMemberSchema = z.object({ email, role });
 export const changeRoleSchema = z.object({ role });
+
+// POST /internal/events (events without a broker)
+export const internalEventSchema = z.object({
+  event: z.string().min(1).max(100),
+  payload: z.object({ userId: uuid.optional() }).passthrough(),
+});

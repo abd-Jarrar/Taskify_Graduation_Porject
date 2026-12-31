@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { daysInRange, MAX_REPORT_DAYS, shiftDay } from '../domain/reportRules.js';
+import { clientToday } from '../utils/clientDay.js';
 
 const uuid = z.string().uuid('Invalid id');
 const priority = z.enum(['LOW', 'MEDIUM', 'HIGH']);
@@ -26,8 +28,16 @@ export const keyParamSchema = z.object({
 });
 
 // A calendar day, 'YYYY-MM-DD' (used by sprints and due dates).
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Invalid date');
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Invalid date')
+  .refine((v) => v >= '0001-01-01', 'Date out of range'); // PostgreSQL has no year 0
 const dueDate = day.nullable().optional(); // null clears it
+
+// The ends of a date range in a query string (calendar, reports), away from the edge so days can be added.
+const rangeDay = day.refine((v) => v <= '9999-12-01', 'Date out of range');
+const checkRange = (maxDays) => ({ from, to }, ctx) => {
+  if (to < from) ctx.addIssue({ code: 'custom', path: ['to'], message: 'The end date cannot be before the start date' });
+  else if (daysInRange(from, to) > maxDays) ctx.addIssue({ code: 'custom', path: ['to'], message: `At most ${maxDays} days` });
+};
 
 const title = z.string().trim().min(1, 'Title is required').max(200);
 const description = z.string().max(20000);
@@ -81,12 +91,41 @@ export const listIssuesQuerySchema = z.object({
   sprint: z.union([z.literal('none'), uuid]).optional(),
   // overdue = open and the due date has passed; soon = open and due within DUE_SOON_DAYS; none = no due date
   due: z.enum(['overdue', 'soon', 'none']).optional(),
-  sort: z.enum(['created', 'updated', 'priority', 'status', 'key', 'backlog', 'due']).default('created'),
+  sort: z.enum(['created', 'updated', 'priority', 'status', 'key', 'backlog', 'due', 'score']).default('created'),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 
 // "My tasks": the caller's open work in every project, optionally one project only.
-export const myTasksQuerySchema = z.object({ projectId: uuid.optional() });
+// With dueFrom and dueTo only the tasks due in those days (the calendar).
+export const myTasksQuerySchema = z.object({ projectId: uuid.optional(), dueFrom: rangeDay.optional(), dueTo: rangeDay.optional() });
+
+// The project calendar: issues and subtasks due from..to. A month page shows at most 6 weeks.
+const MAX_CALENDAR_DAYS = 62;
+export const calendarQuerySchema = z.object({
+  from: rangeDay,
+  to: rangeDay,
+  priority: csv(priority, 3),
+  typeId: csv(uuid, 15),
+  assignee: csv(z.union([z.literal('me'), z.literal('unassigned'), uuid]), 10),
+  openOnly: boolString,
+}).superRefine(checkRange(MAX_CALENDAR_DAYS));
+
+// ---------------------------------------------------------------- reports
+const reportRange = {
+  // Default: the last 30 days, today included.
+  from: rangeDay.optional(),
+  to: rangeDay.optional(),
+};
+const withDefaults = (q) => {
+  const to = q.to ?? clientToday();
+  return { ...q, to, from: q.from ?? shiftDay(to, -29) };
+};
+export const reportQuerySchema = z.object(reportRange).transform(withDefaults).superRefine(checkRange(MAX_REPORT_DAYS));
+export const reportCsvQuerySchema = z.object({
+  ...reportRange,
+  content: z.enum(['issues', 'people']).default('issues'),
+  lang: z.enum(['en', 'ar']).default('en'),
+}).transform(withDefaults).superRefine(checkRange(MAX_REPORT_DAYS));
 
 // The board shows every status as a column, so it takes the list filters except status and paging.
 export const boardQuerySchema = listIssuesQuerySchema.pick({
@@ -100,7 +139,9 @@ export const boardQuerySchema = listIssuesQuerySchema.pick({
 export const internalMemberParamSchema = z.object({ id: uuid, userId: uuid });
 
 export const internalEventSchema = z.object({
-  event: z.enum(['member.removed', 'project.deleted', 'user.deactivated', 'user.deleted', 'workflow.updated']),
+  id: uuid.optional(),
+  occurredAt: z.string().datetime().optional(),
+  event: z.enum(['member.added', 'member.removed', 'project.deleted', 'user.deactivated', 'user.deleted', 'workflow.updated']),
   payload: z.object({ projectId: uuid.optional(), userId: uuid.optional() }).passthrough(),
 });
 

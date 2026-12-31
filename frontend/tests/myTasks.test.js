@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupTasks, taskGroup, taskProjects } from '../src/lib/myTasks.js';
+import { groupTasks, taskGroup, nameProjects } from '../src/lib/myTasks.js';
 
 const today = '2026-12-31';
 const task = (key, dueDate, extra = {}) => ({ key, dueDate, statusCategory: 'TODO', projectId: 'p1', projectKey: 'WEB', ...extra });
@@ -21,7 +21,10 @@ test('groups keep the server order and leave out empty ones', () => {
   assert.deepEqual(groupTasks([], today), []);
 });
 
-test('projects for the filter: once each, by name, key when the name is unknown', () => {
-  const tasks = [task('A', null), task('B', null, { projectId: 'p2', projectKey: 'API' }), task('C', null)];
-  assert.deepEqual(taskProjects(tasks, new Map([['p1', 'Website']])).map((p) => p.name), ['API', 'Website']);
+test('projects get their names and are sorted by them', () => {
+  const list = [{ id: 'p1', key: 'WEB', count: 2 }, { id: 'p2', key: 'APP', count: 1 }, { id: 'p3', key: 'OPS', count: 4 }];
+  const names = new Map([['p1', 'Website'], ['p2', 'Mobile']]);
+  assert.deepEqual(nameProjects(list, names), [
+    { id: 'p2', key: 'APP', count: 1, name: 'Mobile' }, { id: 'p3', key: 'OPS', count: 4, name: 'OPS' }, { id: 'p1', key: 'WEB', count: 2, name: 'Website' },
+  ]);
 });

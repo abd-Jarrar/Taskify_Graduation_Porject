@@ -13,7 +13,7 @@ import { logger } from './logger.js';
 
 const app = express();
 
-app.set('trust proxy', 1);
+app.set('trust proxy', config.TRUST_PROXY);
 app.disable('x-powered-by');
 // cross-origin resource policy relaxed so the frontend (another origin) can show avatars.
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));

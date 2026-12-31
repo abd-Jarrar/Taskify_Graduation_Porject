@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { get, patch, post } from '../api/client.js';
 import { useI18n } from '../i18n/index.jsx';
+import { formatDay } from '../lib/dates.js';
 import Icon from './Icon.jsx';
 
 const POLL_MS = 30000;
 
 /** Notification text in the current language, built from the type and ids (the server text is English only). */
-export function notificationText(n, t) {
+export function notificationText(n, t, lang) {
   const d = n.data || {};
+  const date = d.dueDate ? formatDay(d.dueDate, lang === 'ar' ? 'ar-u-nu-latn' : 'en-GB') : '';
   switch (n.type) {
     case 'MEMBER_ADDED':
       return t('notif.MEMBER_ADDED', { project: d.projectKey || '', role: d.role ? t(`role.${d.role}`) : '' });
@@ -25,13 +27,16 @@ export function notificationText(n, t) {
       return t('notif.COMMENT_ADDED', { key: d.issueKey || '' });
     case 'COMMENT_MENTION':
       return t('notif.COMMENT_MENTION', { key: d.issueKey || '' });
+    case 'ISSUE_DUE_TOMORROW':
+    case 'ISSUE_OVERDUE':
+      return t(`notif.${n.type}`, { key: d.issueKey || '', date });
     default:
       return n.message;
   }
 }
 
 export default function NotificationBell() {
-  const { t, formatDate } = useI18n();
+  const { t, lang, formatDate } = useI18n();
   const navigate = useNavigate();
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
@@ -112,7 +117,7 @@ export default function NotificationBell() {
             {items?.map((n) => (
               <li key={n.id}>
                 <button type="button" className={`bell-item ${n.isRead ? '' : 'unread'}`} onClick={() => openItem(n)}>
-                  <span>{notificationText(n, t)}</span>
+                  <span>{notificationText(n, t, lang)}</span>
                   <small className="muted">{formatDate(n.createdAt)}</small>
                 </button>
               </li>

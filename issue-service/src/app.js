@@ -7,7 +7,9 @@ import internalRoutes from './routes/internal.routes.js';
 import { issueRoutes, projectIssues } from './routes/issues.routes.js';
 import activityRoutes from './routes/activity.routes.js';
 import adminStatsRoutes from './routes/adminStats.routes.js';
+import reportRoutes from './routes/reports.routes.js';
 import sprintRoutes from './routes/sprints.routes.js';
+import { withClientDay } from './utils/clientDay.js';
 
 const app = express();
 
@@ -15,6 +17,7 @@ app.disable('x-powered-by');
 app.use(helmet());
 // No CORS here: the API gateway owns it.
 app.use(express.json({ limit: '100kb' }));
+app.use(withClientDay);
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -42,6 +45,7 @@ app.get('/health', async (req, res) => {
 app.use('/projects/:projectId/issues', projectIssues);
 app.use('/projects/:projectId/sprints', sprintRoutes);
 app.use('/projects/:projectId', activityRoutes);
+app.use('/projects/:projectId', reportRoutes);
 app.use('/admin/stats', adminStatsRoutes);
 app.use('/issues', issueRoutes);
 app.use('/internal', internalRoutes);

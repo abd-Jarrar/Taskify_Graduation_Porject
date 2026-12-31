@@ -1,6 +1,7 @@
 import { pool, query } from '../db/pool.js';
 import { canManageSprints, canView } from '../domain/permissions.js';
-import { checkDates, checkExtend, todayString } from '../domain/sprintRules.js';
+import { checkDates, checkExtend } from '../domain/sprintRules.js';
+import { clientToday } from '../utils/clientDay.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { logActivity } from './activityLog.js';
 import { getMaxSprintDays } from './identityClient.js';
@@ -45,7 +46,7 @@ async function loadSprint(db, projectId, sprintId, { lock = false } = {}) {
 
 export async function listSprints(user, projectId) {
   const { access } = await projectAccess(user, projectId);
-  const today = todayString();
+  const today = clientToday();
   const { rows } = await query(
     `${SPRINT_SELECT} WHERE s.project_id = $1
      ORDER BY CASE s.status WHEN 'ACTIVE' THEN 0 WHEN 'PLANNED' THEN 1 ELSE 2 END,
@@ -190,7 +191,7 @@ export async function extendSprint(user, projectId, sprintId, { endDate, reason 
   await managerOf(user, projectId);
   await inTransaction(async (client) => {
     const sprint = await loadSprint(client, projectId, sprintId, { lock: true });
-    const problem = checkExtend(sprint, endDate, todayString());
+    const problem = checkExtend(sprint, endDate, clientToday());
     if (problem) throw badRequest(problem.code, problem.message);
     await client.query('UPDATE sprints SET end_date = $1, extended_count = extended_count + 1 WHERE id = $2', [endDate, sprint.id]);
     await client.query(

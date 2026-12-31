@@ -64,6 +64,13 @@ export async function getWorkflow(projectId, { fresh = false } = {}) {
   return body;
 }
 
+/** Everyone in the project: [{ userId, role }]. Not cached: the workload page is opened rarely and should be exact. */
+export async function getMembers(projectId) {
+  const { body } = await internalGet(config.PROJECT_SERVICE_URL, `/internal/projects/${projectId}/members`, 'project');
+  if (!body) throw projectNotFound();
+  return body.data;
+}
+
 export const forgetWorkflow = (projectId) => workflowCache.delete(projectId);
 
 export const forgetProject = (projectId) => {

@@ -87,6 +87,8 @@ erDiagram
     char token_hash UK "SHA-256"
     timestamptz expires_at
     timestamptz revoked_at "optional"
+    timestamptz rotated_at "optional, when it was exchanged for a new one"
+    uuid replaced_by FK "optional, the token that replaced it"
     timestamptz created_at
   }
   admin_audit_log {
@@ -105,23 +107,6 @@ erDiagram
     boolean allow_registration
     int max_sprint_days "1 to 90"
     timestamptz updated_at
-  }
-  statuses {
-    uuid id PK
-    uuid project_id FK
-    varchar key "such as WAITING, never changes, unique in the project"
-    varchar name "unique in the project"
-    char color
-    varchar category "TODO, IN_PROGRESS or DONE"
-    int position
-    int x "place on the workflow map"
-    int y
-    boolean is_start "exactly one per project"
-  }
-  status_transitions {
-    uuid project_id PK, FK
-    varchar from_key PK, FK
-    varchar to_key PK, FK
   }
   outbox {
     bigint id PK
@@ -175,6 +160,23 @@ erDiagram
     int position
     timestamptz created_at
   }
+  statuses {
+    uuid id PK
+    uuid project_id FK
+    varchar key "such as WAITING, never changes, unique in the project"
+    varchar name "unique in the project"
+    char color
+    varchar category "TODO, IN_PROGRESS or DONE"
+    int position
+    int x "place on the workflow map"
+    int y
+    boolean is_start "exactly one per project"
+  }
+  status_transitions {
+    uuid project_id PK, FK
+    varchar from_key PK, FK
+    varchar to_key PK, FK
+  }
   outbox {
     bigint id PK
     uuid event_id
@@ -197,6 +199,7 @@ erDiagram
 erDiagram
   issues |o--o{ issues : "has subtasks"
   issues ||--o{ comments : "has"
+  issues ||--o{ issue_reminders : "reminded about"
   sprints |o--o{ issues : "contains"
   sprints ||--o{ sprint_extensions : "extended by"
 
@@ -217,6 +220,7 @@ erDiagram
     uuid parent_id FK "optional, set for subtasks"
     uuid sprint_id FK "optional, empty = backlog"
     date due_date "optional deadline"
+    timestamptz completed_at "optional, when it was finished"
     timestamptz created_at
     timestamptz updated_at
   }
@@ -268,6 +272,13 @@ erDiagram
     uuid source_event_id UK "optional"
     timestamptz created_at
   }
+  issue_reminders {
+    uuid issue_id PK, FK
+    uuid user_id PK "the assignee reminded"
+    varchar kind PK "DUE_TOMORROW or OVERDUE"
+    date due_date PK
+    timestamptz sent_at
+  }
   issue_counters {
     uuid project_id PK "project id"
     int last_number
@@ -286,6 +297,7 @@ erDiagram
 - **The backlog** is not a table. An issue with no `sprint_id` is in the backlog. Deleting a sprint sends its issues back there.
 - **One active sprint per project:** a partial unique index enforces this in the database, so it holds even if two Managers press Start at the same moment.
 - **Issue numbers:** `issue_counters` holds the last number used in each project. The row is locked while an issue is created, so two people creating issues together never get the same key.
+- **Reminders:** `issue_reminders` remembers which due date reminders were sent, so nobody gets the same one twice.
 - **Activity** has no foreign keys on purpose, and keeps copies of the issue key and sprint name. The history stays readable after the issue or sprint is deleted.
 
 ## notification_db

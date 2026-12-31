@@ -8,6 +8,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   activityQuerySchema,
   boardQuerySchema,
+  calendarQuerySchema,
   changeStatusSchema,
   commentBodySchema,
   commentParamSchema,
@@ -45,6 +46,13 @@ projectIssues.get(
   '/board',
   validate({ params: projectParamSchema, query: boardQuerySchema }),
   asyncHandler(async (req, res) => res.json(await issues.getBoard(req.user, req.params.projectId, req.query))),
+);
+
+// Issues by due date. Under /issues/ for the same reason as the board.
+projectIssues.get(
+  '/calendar',
+  validate({ params: projectParamSchema, query: calendarQuerySchema }),
+  asyncHandler(async (req, res) => res.json(await issues.getCalendar(req.user, req.params.projectId, req.query))),
 );
 
 // Mounted at /issues

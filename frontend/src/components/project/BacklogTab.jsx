@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n/index.jsx';
 import Icon from '../Icon.jsx';
 import CreateIssueModal from './CreateIssueModal.jsx';
 import { SprintActions, SprintDates, SprintFormModal, SprintStatusBadge } from './SprintParts.jsx';
-import { DueBadge, EmptyState, ErrorBox, Pagination, PriorityBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
+import { DueBadge, EmptyState, ErrorBox, Pagination, PriorityBadge, ScoreBadge, Spinner, StatusBadge, TypeBadge, UserChip } from '../ui.jsx';
 
 /**
  * Planning page: the planned and active sprints, then the backlog (every issue that is in no sprint).
@@ -139,7 +139,7 @@ function IssueRows({ project, refreshKey, onOpen, params, pageSize, paged = fals
             <thead>
               <tr>
                 <th>{t('issue.key')}</th><th>{t('issue.title')}</th><th>{t('issue.type')}</th><th>{t('issue.priority')}</th>
-                <th>{t('issue.status')}</th><th>{t('due.label')}</th><th>{t('issue.assignee')}</th>{moveOptions && <th>{t('backlog.moveTo')}</th>}
+                <th>{t('issue.status')}</th><th>{t('due.label')}</th><th title={t('score.help')}>{t('score.label')}</th><th>{t('issue.assignee')}</th>{moveOptions && <th>{t('backlog.moveTo')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -151,6 +151,7 @@ function IssueRows({ project, refreshKey, onOpen, params, pageSize, paged = fals
                   <td><PriorityBadge priority={i.priority} /></td>
                   <td><StatusBadge status={i.status} workflow={project.workflow} /></td>
                   <td className="nowrap"><DueBadge issue={i} compact /></td>
+                  <td><ScoreBadge score={i.score} /></td>
                   <td><UserChip user={i.assignee} /></td>
                   {moveOptions && (
                     <td onClick={(e) => e.stopPropagation()}>

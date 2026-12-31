@@ -39,7 +39,7 @@ export function I18nProvider({ children }) {
 
   const value = useMemo(() => {
     const dict = DICTS[lang];
-    const t = (key, vars) => translate(dict, key, vars);
+    const t = (key, vars) => translate(dict, key, vars, lang);
     const formatDate = (iso) => (iso ? new Intl.DateTimeFormat(LOCALES[lang], { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '');
     /** A readable message for an ApiError: our translation for its code, else the server's text. */
     const errorMessage = (err) => {

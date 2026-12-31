@@ -12,24 +12,36 @@ export function AuthProvider({ children }) {
     setAuthLostHandler(() => setUser(null));
   }, []);
 
+  const [startError, setStartError] = useState(null); // signed in, but the server did not answer
+  const [attempt, setAttempt] = useState(0);
+
   // On first load: if tokens exist, find out who they belong to (the client refreshes them if needed).
   useEffect(() => {
     if (!tokenStore.get()) return;
     let alive = true;
     get('/users/me')
       .then((u) => alive && setUser(u))
-      .catch(() => {
-        tokenStore.clear();
+      .catch((err) => {
+        if (!alive) return;
+        if ([401, 403, 404].includes(err.status)) tokenStore.clear();
+        else setStartError(err);
       })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
+  }, [attempt]);
+
+  const retryStart = useCallback(() => {
+    setStartError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
   }, []);
 
   const login = useCallback(async (email, password) => {
     const data = await post('/auth/login', { email, password }, { auth: false });
     tokenStore.set(data.tokens);
+    setStartError(null);
     setUser(data.user);
     return data.user;
   }, []);
@@ -37,6 +49,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(async (name, email, password) => {
     const data = await post('/auth/register', { name, email, password }, { auth: false });
     tokenStore.set(data.tokens);
+    setStartError(null);
     setUser(data.user);
     return data.user;
   }, []);
@@ -48,7 +61,7 @@ export function AuthProvider({ children }) {
     if (t?.refreshToken) post('/auth/logout', { refreshToken: t.refreshToken }, { auth: false }).catch(() => {});
   }, []);
 
-  const value = useMemo(() => ({ user, setUser, loading, login, register, logout }), [user, loading, login, register, logout]);
+  const value = useMemo(() => ({ user, setUser, loading, startError, retryStart, login, register, logout }), [user, loading, startError, retryStart, login, register, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { isTimeZone } from './domain/reminderRules.js';
 
 const bool = z.enum(['true', 'false']).default('true').transform((v) => v === 'true');
 const url = (def) =>
@@ -21,7 +22,13 @@ const schema = z.object({
   SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   MEMBERSHIP_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(600).default(30),
   AUTO_MIGRATE: bool,
-  // Optional. Without it events are only logged (no broker needed for local development).
+  // Due date reminders ("due tomorrow", "overdue"). The day changes at midnight of this time zone.
+  REMINDERS_ENABLED: bool,
+  REMINDER_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(5),
+  REMINDER_TIME_ZONE: z.string().default('UTC').refine(isTimeZone, 'must be a time zone name such as Asia/Hebron'),
+  // Only used without RABBITMQ_URL: events are then sent to these services directly.
+  NOTIFICATION_SERVICE_URL: z.string().url().default('http://localhost:4004').transform((v) => v.replace(/\/+$/, '')),
+  // Optional. Without it events go straight to the consuming services over HTTP.
   RABBITMQ_URL: z.string().regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://').or(z.literal('')).optional().transform((v) => v || undefined),
 });
 

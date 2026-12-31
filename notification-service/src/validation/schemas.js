@@ -14,5 +14,5 @@ export const listQuerySchema = z.object({
 export const internalEventSchema = z.object({
   id: uuid.optional(),
   event: z.string().min(1).max(100),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 });

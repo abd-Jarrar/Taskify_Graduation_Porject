@@ -14,7 +14,7 @@ npm install
 npm run dev              # migrations run automatically, listens on :4003
 npm test
 ```
-Identity and Project must be running. Set `RABBITMQ_URL` (same value in every service) so this service receives `member.removed`, `project.deleted`, `user.deactivated` and `user.deleted`. Clients reach this service only through the gateway:
+Identity and Project must be running. `RABBITMQ_URL` must have the same value in every service, or be empty in every one. This service receives `member.removed`, `project.deleted`, `user.deactivated` and `user.deleted`. Clients reach this service only through the gateway:
 `http://localhost:4000/api/projects/:projectId/issues` and `http://localhost:4000/api/issues/:key`.
 
 ## API (paths as the service sees them; clients prefix `/api`)
@@ -34,7 +34,7 @@ Anyone who may not see a project or issue gets **404**, never 403.
 
 **List filters** (`GET /projects/:projectId/issues`, `GET /projects/:projectId/issues/board`): `status` (keys of the project's statuses), `statusCategory` (`TODO`, `IN_PROGRESS`, `DONE`), `priority`, `typeId` (comma-separated, e.g. `status=TODO,DONE`),
 `assignee` (user ids and/or `me` and `unassigned`, comma-separated), `search` (title or key), `includeSubtasks=true`
-(subtasks are hidden by default: they are not board cards), `sort` (`created`, `updated`, `priority`, `status`, `key`), `order`
+(subtasks are hidden by default: they are not board cards), `sort` (`created`, `updated`, `priority`, `status`, `key`, `due`, `score`), `order`
 (`asc`/`desc`; for priority, `desc` = High first), `page`, `pageSize` (default 25, max 50).
 Different filters combine with **AND**; values inside one filter with **OR**.
 
@@ -52,16 +52,18 @@ Internal (header `X-Internal-API-Key`, never routed by the gateway):
 - **Keys:** `<project key>-<number>`, numbers per project, taken from a counter row locked inside the creating transaction (no duplicates under concurrency, never reused after a delete). Subtasks share the sequence.
 - **Assignee:** must be a member of the project, checked against the Project Service without cache.
 - **Issue types:** stored as `type_id`. A top-level issue uses a standalone type of the project; the Subtask type is only for subtasks.
+- **Assignee:** a project member with an active account (`ASSIGNEE_NOT_MEMBER`, `ASSIGNEE_INACTIVE`).
+- **Reopening:** an issue of a completed sprint that is opened again returns to the backlog with its subtasks.
+- **Two people at once:** if the issue moved while a status change was being checked, the second one gets 409 `ISSUE_CHANGED`.
 - **Subtasks:** one level; the parent must be a top-level issue of a standalone type; they have their own status and assignee; they follow their parent on delete.
 - **Caching:** a positive "is a member with role X" answer is reused for `MEMBERSHIP_CACHE_TTL_SECONDS` (default 30), so a removal or role change reaches this service within that time. Issue types are cached for an hour (they never change). The workflow is cached for 30 seconds and dropped on `workflow.updated`; status changes always read it fresh.
 - **If Project is down** requests answer 503; **if Identity is down** responses still work with `name: null`.
 
 ## Events
-Emitted (logged only until RabbitMQ exists, ids only): `issue.assigned`, `issue.status_changed`.
+Emitted (through the outbox, ids only): `issue.assigned`, `issue.status_changed`, `issue.due_tomorrow`, `issue.overdue`.
 Handled by `src/events/handlers.js` (idempotent): `member.removed` (unassign that user's open issues in the project),
 `project.deleted` (delete the project's issues), `user.deactivated` / `user.deleted` (unassign their open issues everywhere).
-Until the broker is added nothing calls them automatically, so a removed member's issues stay assigned and a deleted project's issues remain;
-`POST /internal/events` runs the same code by hand.
+They arrive from RabbitMQ, one at a time and in order. Without `RABBITMQ_URL` the other services call `POST /internal/events` directly.
 
 ## Project structure
 ```
@@ -89,12 +91,52 @@ Rules: `src/domain/workflowRules.js`.
 (`null` clears it). Anyone who can create an issue may set it on creation; afterwards only a Manager edits it, like the other fields.
 Changes are recorded in the activity history (`ISSUE_UPDATED`, `changes.dueDate: { from, to }`).
 List filter `due=overdue|soon|none`: overdue means the date has passed, soon means today to 3 days ahead (`DUE_SOON_DAYS`);
-both leave out finished (DONE-category) issues. `sort=due` orders by date with undated issues last. "Today" is the server's UTC day.
+both leave out finished (DONE-category) issues. `sort=due` orders by date with undated issues last. "Today" is the caller's own day: the web app sends it as `X-Client-Day: YYYY-MM-DD` (accepted within one day of UTC, `src/utils/clientDay.js`); without the header it is the UTC day.
+
+### Reminders
+The assignee of an open issue gets a notification the day before the due date (`issue.due_tomorrow`) and one when the date has
+passed (`issue.overdue`), each once per assignee and due date: table `issue_reminders` (migration `008_due_reminders.sql`).
+Changing the date or the assignee allows a new reminder. `src/services/reminderService.js` checks 30 seconds after the service starts and
+then every `REMINDER_INTERVAL_MINUTES` (default 5); the day changes at midnight of `REMINDER_TIME_ZONE` (default UTC).
+With `REMINDERS_ENABLED=false` no reminders are sent. An issue nobody is assigned to reminds nobody.
+On the first start after the upgrade every issue that is already overdue sends its reminder once.
+
+## Smart priority
+Every issue carries `score: { total, priority, time }` (`null` when finished), from 10 to 100 (`src/domain/priorityScore.js`):
+
+| Part | Points |
+|---|---|
+| Priority | High 40, Medium 25, Low 10 |
+| Time left | no due date 0; due today 45 and 3 less per day further away (0 from 15 days on); overdue 50 plus 1 per day late, at most 60 |
+
+It orders "My tasks" and the backlog (`sort=backlog`), and is available as `sort=score` in the issue list.
+
+## Calendar
+`GET /projects/:projectId/issues/calendar?from&to` (any member or admin) returns `{ data, total, limit }`: issues and subtasks due in the
+range (both days included, at most 62 days, 500 issues), by day and then by smart priority. Filters: `priority`, `typeId`,
+`assignee`, `openOnly=true`. `GET /issues/mine?dueFrom&dueTo` does the same for the caller's open work in all projects.
+
+## Workload and reports
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/projects/:projectId/workload` | Open work per person now, load level, assignment suggestions |
+| GET | `/projects/:projectId/reports?from&to` | Created, finished, on time / late, average days, per day and per person. Default: the last 30 days; at most 366 |
+| GET | `/projects/:projectId/reports/csv?from&to&content=issues\|people&lang=en\|ar` | The same range as a CSV file (opens in Excel) |
+
+Anyone who can see the project may read them; applying a suggestion is a normal `PATCH /issues/:key`, so only a Manager can.
+- **Load** (`src/domain/workloadRules.js`): High 3, Medium 2, Low 1 point per open issue or subtask in this project. `OVERLOADED` = at least 8
+  points and 1.5 times the average of the Managers and Developers, or 20 points or more. `AVAILABLE` = at most half the average.
+- **Suggestions:** unassigned issues (highest score first) go to the least loaded active Developer, or a Manager when there is no
+  Developer; not yet started issues of an overloaded person move to someone who still ends up with less.
+- **Finished** = `issues.completed_at` (migration `009_completed_at.sql`): set when an issue enters a DONE-category status, cleared when it
+  is reopened. A Cancelled issue therefore counts as finished. For older issues it was filled from the activity log.
+- Finished work counts for the current assignee; days are UTC days.
 
 ## My tasks
-`GET /issues/mine` returns `{ data, total, limit, today }`: issues and subtasks assigned to the caller whose status is not in the
-DONE category, at most 200 (`MY_TASKS_LIMIT`). Order (`src/domain/myTasks.js`): overdue first, then due within 3 days, then
-the rest; inside each group High priority first, then the earliest due date (none last), then the most recently updated.
+`GET /issues/mine` returns `{ data, total, limit, today, projects, incomplete }` (`projects`: all projects with open work of the caller, for the filter): issues and subtasks assigned to the caller whose status is not in the
+DONE category, at most 200 (`MY_TASKS_LIMIT`). Order (`src/domain/myTasks.js`): highest smart priority first (see above), then the
+earliest due date (none last), then the most recently updated.
 Each item is the normal list item plus `projectKey`, `parentTitle` and `statusInfo { key, name, color, category }`, because one
 page mixes projects with different workflows. Removing a member unassigns their open work through an event; until that
 arrives, projects the caller no longer belongs to are left out. `projectId` limits the list to one project.
@@ -135,7 +177,7 @@ Everything below is under `/projects/:projectId/sprints`; anyone who can see the
 | POST | `/:sprintId/complete` | One transaction: not-Done issues (and their subtasks) return to the backlog without an assignee; Done issues stay as history; `completedCount` / `unfinishedCount` saved |
 | POST | `/:sprintId/extend` | `{endDate, reason?}` active only, later than the current end and not in the past |
 
-- Backlog = `GET /projects/:projectId/issues?sprint=none&sort=backlog` (priority, then oldest first). `?sprint=<id>` lists one sprint's issues.
+- Backlog = `GET /projects/:projectId/issues?sprint=none&sort=backlog` (smart priority, then oldest first). `?sprint=<id>` lists one sprint's issues.
 - `GET /projects/:projectId/issues/board` now returns `{ sprint, columns }` and shows only the active sprint (`sprint: null` and empty columns when none).
 - A sprint is "overdue" when it is active and its end date has passed (no automatic completion).
 - New issues start in the backlog; a new subtask joins its parent's sprint.

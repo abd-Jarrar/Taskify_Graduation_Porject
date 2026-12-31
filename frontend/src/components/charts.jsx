@@ -26,6 +26,10 @@ function hasLabel(i, count) {
   return i === last || (i % every === 0 && last - i >= every);
 }
 
+/** Day labels are centred on their day but never cross the edge of a chart `width` wide. */
+const LABEL_HALF = 32;
+const labelX = (x, width) => Math.min(width - LABEL_HALF, Math.max(LABEL_HALF, x));
+
 /**
  * Burndown: issues still to finish at the end of each day (solid) against the ideal pace (dashed).
  * days = [{ day, ideal, remaining | null }]. Hover or touch a day to read its values; a table view is below.
@@ -66,7 +70,7 @@ export function Burndown({ days, formatDay }) {
             </g>
           ))}
           {days.map((d, i) => hasLabel(i, days.length) && (
-            <text key={d.day} x={x(i)} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>
+            <text key={d.day} x={labelX(x(i), W)} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>
           ))}
           <path d={ideal} className="line-ideal" fill="none" />
           <path d={actual} className="line-actual" fill="none" />
@@ -121,7 +125,7 @@ export function Columns({ days, formatDay, label }) {
               <g key={d.day} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0}>
                 <rect x={L + slot * i} y={T} width={slot} height={H - T - B} fill="transparent" />
                 <rect x={cx - barW / 2} y={H - B - bh} width={barW} height={Math.max(bh, d.n ? 2 : 0)} rx="4" className={`col ${hover === i ? 'on' : ''}`} />
-                {hasLabel(i, days.length) && <text x={cx} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>}
+                {hasLabel(i, days.length) && <text x={labelX(cx, W)} y={H - 8} textAnchor="middle" className="axis">{formatDay(d.day).replace(/\s?\d{4}$/, '')}</text>}
               </g>
             );
           })}

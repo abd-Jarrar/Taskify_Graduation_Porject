@@ -76,7 +76,11 @@ try {
   refreshToken = r.json?.tokens?.refreshToken;
 
   r = await call('POST', '/api/auth/refresh', { body: { refreshToken: oldRefresh } });
-  check('reusing an old refresh token is rejected', r.status === 401, JSON.stringify(r));
+  check('a second tab refreshing at the same moment stays signed in', r.status === 200, JSON.stringify(r));
+  const secondTab = r.json?.tokens?.refreshToken;
+  r = await call('POST', '/api/auth/logout', { body: { refreshToken: secondTab } });
+  r = await call('POST', '/api/auth/refresh', { body: { refreshToken: secondTab } });
+  check('a signed-out refresh token is rejected', r.status === 401, JSON.stringify(r));
 
   r = await call('GET', '/api/admin/users', { token: userToken });
   check('member cannot use admin routes (403)', r.status === 403, JSON.stringify(r));
@@ -317,7 +321,7 @@ try {
       check('due=overdue leaves out finished issues', r.status === 200 && r.json?.data?.length === 1 && r.json?.data?.[0]?.key === i2, JSON.stringify(r.json));
 
       r = await call('GET', `${base}?sort=due&order=asc`, { token: saraToken });
-      check('sort=due puts the earliest date first', r.status === 200 && r.json?.data?.[0]?.key === i1 && r.json?.data?.[1]?.key === i2, JSON.stringify(r.json));
+      check('sort=due puts open work before finished work', r.status === 200 && r.json?.data?.[0]?.key === i2 && r.json?.data?.at(-1)?.key === i1, JSON.stringify(r.json));
 
       r = await call('GET', `${base}?due=none`, { token: saraToken });
       check('due=none gives issues without a date', r.status === 200 && r.json?.data?.length === 0, JSON.stringify(r.json));
@@ -709,6 +713,23 @@ try {
         r = await call('GET', '/api/issues/mine?projectId=nope', { token: saraToken });
         check('my tasks: an invalid project id is rejected (400)', r.status === 400, JSON.stringify(r));
 
+        // smart priority, calendar, workload, reports (f2 is overdue since 2020, f1 has no date)
+        const scoreOf = (k) => mine.find((x) => x.key === k)?.score;
+        check('smart priority: a long overdue Medium issue scores 25 + 60, one without a date 25', scoreOf(f2)?.total === 85 && scoreOf(f1)?.total === 25, JSON.stringify([scoreOf(f2), scoreOf(f1)]));
+        r = await call('GET', `${wfBase}?sprint=none&sort=backlog`, { token: omarToken });
+        check('smart priority: the backlog puts the overdue issue first', r.json?.data?.[0]?.key === f2, JSON.stringify(r.json?.data?.map((x) => x.key)));
+        r = await call('GET', `${wfBase}/calendar?from=2019-12-30&to=2020-02-02`, { token: saraToken });
+        check('calendar: the issues due in the range', r.status === 200 && r.json?.total === 1 && r.json?.data?.[0]?.key === f2, JSON.stringify(r.json));
+        r = await call('GET', `${wfBase}/calendar?from=2020-01-01&to=2020-12-31`, { token: saraToken });
+        check('calendar: a range that is too long is rejected (400)', r.status === 400, JSON.stringify(r));
+        r = await call('GET', '/api/issues/mine?dueFrom=2020-01-01&dueTo=2020-01-31', { token: saraToken });
+        check('calendar: my tasks in a range', r.status === 200 && r.json?.data?.some((x) => x.key === f2) && !r.json?.data?.some((x) => x.key === f1), JSON.stringify(r.json));
+        r = await call('GET', `/api/projects/${wfId}/workload`, { token: omarToken });
+        const saraLoad = r.json?.people?.find((p) => p.user?.id === saraId);
+        check('workload: open work and points per person', r.status === 200 && saraLoad?.open === 2 && saraLoad?.points === 4 && saraLoad?.overdue === 1, JSON.stringify(r.json));
+        r = await call('GET', `/api/projects/${wfId}/workload`, { token: veraToken });
+        check('workload: hidden from people outside the project (404)', r.status === 404, JSON.stringify(r));
+
         r = await call('GET', `/api/issues/${f1}`, { token: saraToken });
         check('workflow: the issue lists where its assignee may move it', r.status === 200 && r.json?.permissions?.nextStatuses?.join() === 'PROCESSING,CHECKING', JSON.stringify(r.json?.permissions));
         r = await call('PATCH', `/api/issues/${f1}/status`, { token: saraToken, body: { status: 'DONE' } });
@@ -725,6 +746,14 @@ try {
         check('workflow: a Manager may skip steps (Waiting -> Done)', r.status === 200 && r.json?.status === 'DONE', JSON.stringify(r));
         r = await call('GET', `/api/issues/mine?projectId=${wfId}`, { token: saraToken });
         check('my tasks: finished work (Done, Cancelled) drops off the list', r.status === 200 && r.json?.data?.length === 0, JSON.stringify(r.json));
+
+        r = await call('GET', `/api/projects/${wfId}/reports`, { token: omarToken });
+        check('reports: both issues count as created and finished, the overdue one as late', r.status === 200 && r.json?.summary?.created === 2 && r.json?.summary?.completed === 2 && r.json?.summary?.late === 1, JSON.stringify(r.json?.summary));
+        r = await call('GET', `/api/projects/${wfId}/reports?from=2026-02-01&to=2026-01-01`, { token: omarToken });
+        check('reports: an end before the start is rejected (400)', r.status === 400, JSON.stringify(r));
+        const file = await fetch(`${BASE}/api/projects/${wfId}/reports/csv?lang=ar`, { headers: { Authorization: `Bearer ${omarToken}` } });
+        const csvText = await file.text();
+        check('reports: the CSV export lists both issues', file.status === 200 && file.headers.get('content-type')?.startsWith('text/csv') && csvText.includes(f1) && csvText.includes(f2), csvText.slice(0, 300));
 
         r = await call('GET', `${wfBase}?statusCategory=DONE`, { token: omarToken });
         check('workflow: filtering by status type finds Done and Cancelled', r.status === 200 && r.json?.pagination?.total === 2, JSON.stringify(r.json?.pagination));

@@ -37,6 +37,7 @@ export function activityText(entry, t, day = (d) => d) {
       return t('activity.issueDeleted', { who, key, title: d.title ?? '' });
     case 'ISSUE_SPRINT_CHANGED':
       if (d.to) return t('activity.movedToSprint', { who, key, sprint: d.to });
+      if (d.reason === 'REOPENED') return t('activity.reopenedToBacklog', { who, key, sprint: d.from ?? '' });
       return d.reason === 'SPRINT_COMPLETED'
         ? t('activity.returnedToBacklog', { key, sprint: d.from ?? '' })
         : t('activity.movedToBacklog', { who, key });

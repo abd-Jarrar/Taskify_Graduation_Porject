@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { notificationsFor } from '../src/domain/rules.js';
+import { HANDLED_EVENTS, notificationsFor } from '../src/domain/rules.js';
 
 const A = 'a0000000-0000-4000-8000-000000000001';
 const B = 'b0000000-0000-4000-8000-000000000002';
@@ -46,6 +46,17 @@ test('issue.status_changed uses the names of the project\'s own statuses', () =>
   });
   assert.equal(n.message, 'WEB-3 moved from Waiting to Checking');
   assert.equal(n.data.toName, 'Checking');
+});
+
+test('due date reminders go to the assignee, with the date', () => {
+  const p = { issueKey: 'WEB-4', projectId: 'p', assigneeId: B, dueDate: '2026-12-31' };
+  const [soon] = notificationsFor('issue.due_tomorrow', p);
+  assert.deepEqual([soon.userId, soon.type, soon.data.dueDate], [B, 'ISSUE_DUE_TOMORROW', '2026-12-31']);
+  const [late] = notificationsFor('issue.overdue', p);
+  assert.equal(late.type, 'ISSUE_OVERDUE');
+  assert.match(late.message, /WEB-4 is overdue.*2026-12-31/);
+  assert.deepEqual(notificationsFor('issue.overdue', { ...p, assigneeId: null }), []);
+  assert.ok(HANDLED_EVENTS.includes('issue.due_tomorrow') && HANDLED_EVENTS.includes('issue.overdue'));
 });
 
 test('unknown events create nothing', () => {

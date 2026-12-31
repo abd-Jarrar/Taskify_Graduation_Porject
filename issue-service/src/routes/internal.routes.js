@@ -34,11 +34,11 @@ router.get(
   }),
 );
 
-// Same entry point the message-broker consumer will use.
+// Same entry point as the RabbitMQ consumer; the other services call it when there is no broker.
 router.post(
   '/events',
   validate({ body: internalEventSchema }),
-  asyncHandler(async (req, res) => res.json(await dispatch(req.body.event, req.body.payload))),
+  asyncHandler(async (req, res) => res.json(await dispatch(req.body.event, req.body.payload, { eventId: req.body.id, at: req.body.occurredAt }))),
 );
 
 export default router;

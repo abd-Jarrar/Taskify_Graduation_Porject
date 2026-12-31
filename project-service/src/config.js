@@ -17,7 +17,10 @@ const schema = z.object({
   INTERNAL_API_KEY: z.string().min(16, 'must be at least 16 characters'),
   IDENTITY_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   AUTO_MIGRATE: bool,
-  // Optional. Without it events are only logged (no broker needed for local development).
+  // Only used without RABBITMQ_URL: events are then sent to these services directly.
+  ISSUE_SERVICE_URL: z.string().url().default('http://localhost:4003').transform((v) => v.replace(/\/+$/, '')),
+  NOTIFICATION_SERVICE_URL: z.string().url().default('http://localhost:4004').transform((v) => v.replace(/\/+$/, '')),
+  // Optional. Without it events go straight to the consuming services over HTTP.
   RABBITMQ_URL: z.string().regex(/^amqps?:\/\//, 'must start with amqp:// or amqps://').or(z.literal('')).optional().transform((v) => v || undefined),
 });
 

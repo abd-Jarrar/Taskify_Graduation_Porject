@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { post } from '../../api/client.js';
 import { useI18n } from '../../i18n/index.jsx';
+import AssigneeHint from './AssigneeHint.jsx';
 import { ErrorBox, Field, Modal } from '../ui.jsx';
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 
@@ -61,8 +62,9 @@ export default function CreateIssueModal({ project, members, canAssign, onClose,
             <Field label={t('issue.assignee')}>
               <select value={form.assigneeId} onChange={set('assigneeId')}>
                 <option value="">{t('issue.unassigned')}</option>
-                {members.map((m) => <option key={m.userId} value={m.userId}>{m.user.name || m.userId}</option>)}
+                {members.filter((m) => m.user.isActive !== false).map((m) => <option key={m.userId} value={m.userId}>{m.user.name || m.userId}</option>)}
               </select>
+              <AssigneeHint projectId={project.id} value={form.assigneeId} onPick={(id) => setForm((f) => ({ ...f, assigneeId: id }))} />
             </Field>
           )}
         </div>

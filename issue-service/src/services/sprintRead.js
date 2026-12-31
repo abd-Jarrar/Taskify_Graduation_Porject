@@ -1,5 +1,6 @@
 import { query } from '../db/pool.js';
-import { isOverdue, todayString } from '../domain/sprintRules.js';
+import { isOverdue } from '../domain/sprintRules.js';
+import { clientToday } from '../utils/clientDay.js';
 
 // Dates leave the database as plain strings (no time zone shifts), counts cover top-level issues only.
 export const SPRINT_SELECT = `
@@ -10,7 +11,7 @@ export const SPRINT_SELECT = `
          (SELECT COUNT(*)::int FROM issues i WHERE i.sprint_id = s.id AND i.parent_id IS NULL AND i.status_category = 'DONE') AS done_count
   FROM sprints s`;
 
-export function mapSprint(r, today = todayString()) {
+export function mapSprint(r, today = clientToday()) {
   return {
     id: r.id,
     projectId: r.project_id,

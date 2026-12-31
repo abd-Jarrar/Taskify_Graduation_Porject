@@ -18,14 +18,16 @@ to the gateway, so no CORS setup is needed.
 |---|---|
 | Login / Sign up | Register, log in; the session refreshes itself and ends cleanly when it cannot |
 | Projects | Your projects (admins can switch to all projects), search, create a project with its issue types (Task, Bug, Story and up to 10 of your own) and its workflow, drawn as a map: boxes are statuses, arrows the allowed moves |
-| My tasks | Every open issue and subtask assigned to you, across all your projects, in three groups: overdue, due within 3 days, everything else. Inside a group High priority comes first, then the earliest due date. Filter by project; click a task to open it in its project |
+| My tasks | Every open issue and subtask assigned to you, across all your projects, in three groups: overdue, due within 3 days, everything else, each by smart priority. Shown as a list or on a calendar. Filter by project; click a task to open it in its project |
+| Project > Calendar | A month with every issue and subtask on its due date, coloured by urgency. Filters: assignee, priority, hide finished. On a phone it is a list of the days that have work |
+| Project > Reports | Workload: open work and load level per person, assignment suggestions a Manager applies with one click. Report: what was created and finished in a range of days, on time or late, per person; CSV export |
 | Project > Board | One column per status of the project's workflow. Drag a card to change its status (only the columns its workflow allows light up); every card also has a "move to" menu, listing only allowed statuses, for keyboards and touch screens. Filters: search, assignee, priority, type, subtasks. A Manager moves any card, a Developer only the cards assigned to them, a Viewer none |
 | Project > Issues | Filters (status, priority, type, assignee incl. "me" and "unassigned", due date, search), sort, pagination, show subtasks, create an issue |
 | Issue window | Details, edit (Manager), change status (the assignee along the workflow's arrows; a Manager may also skip steps) with the "unfinished subtasks" warning, subtasks with progress, delete (Manager) with confirmation |
 | Project > Members | Add by exact email with a preview and role, change role, remove, leave (with a warning listing the open issues that will become unassigned) |
 | Project > Settings | Edit name and description (Manager), delete the project by typing its key (Manager / admin) |
 | Bell | Unread count (checked every 30 s and when the window gains focus), list, mark one or all as read, click to open the issue |
-| Profile | Change name and password |
+| Profile | Photo, name and password |
 | Settings (admin) | System name, longest sprint, whether people can sign up by themselves |
 | Users (admin) | List with filters, create, change role, deactivate / activate, reset password, delete |
 

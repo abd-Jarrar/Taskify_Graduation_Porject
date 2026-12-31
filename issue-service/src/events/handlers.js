@@ -1,12 +1,13 @@
 import { pool, query } from '../db/pool.js';
 import { logActivity } from '../services/activityLog.js';
+import { logReopened, releaseReopened } from '../services/reopened.js';
+import { forgetUser } from '../services/identityClient.js';
 import { forgetProject, forgetWorkflow } from '../services/projectClient.js';
 
 /*
  * Reactions to events from other services. Each handler is idempotent (running it twice
  * changes nothing the second time), because a broker delivers at least once.
- * The RabbitMQ consumer (src/server.js) just calls dispatch(event, payload); until then the same
- * dispatcher is reachable through POST /internal/events.
+ * The RabbitMQ consumer (src/server.js) and, without a broker, POST /internal/events both call dispatch().
  */
 const OPEN = "status_category <> 'DONE'";
 
@@ -41,6 +42,7 @@ async function deleteProjectIssues({ projectId }) {
 }
 
 async function unassignOpenEverywhere({ userId }) {
+  forgetUser(userId);
   const { rowCount } = await query(
     `UPDATE issues SET assignee_id = NULL, updated_at = now() WHERE assignee_id = $1 AND ${OPEN}`,
     [userId],
@@ -67,13 +69,17 @@ async function applyWorkflow({ projectId, replacements = [], statuses = [], chan
     }
     if (statuses.length) {
       await client.query(
-        `UPDATE issues i SET status_category = s.category
+        `UPDATE issues i SET status_category = s.category,
+                completed_at = CASE WHEN s.category = 'DONE' THEN COALESCE(i.completed_at, now()) END
          FROM unnest($2::text[], $3::text[]) AS s (key, category)
          WHERE i.project_id = $1 AND i.status = s.key AND i.status_category <> s.category`,
         [projectId, statuses.map((s) => s.key), statuses.map((s) => s.category)],
       );
     }
+    // A finished issue whose status now means "open" must not stay hidden in a completed sprint.
+    const reopened = await releaseReopened(client, { projectId });
     if (changedBy) {
+      for (const r of reopened) await logReopened(client, projectId, changedBy, r);
       await logActivity(client, {
         projectId, actorId: changedBy, action: 'WORKFLOW_UPDATED',
         details: { replacements, moved }, sourceEventId: meta.eventId, at: meta.at,

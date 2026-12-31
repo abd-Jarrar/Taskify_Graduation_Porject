@@ -1,3 +1,5 @@
+import { scoreSql } from './priorityScore.js';
+
 /*
  * Builds the WHERE clause of the issue list from validated filters (pure, no database).
  * Different filters combine with AND; values inside one filter combine with OR.
@@ -11,6 +13,7 @@
  *   search?: string,      // matches title or key, case-insensitive
  *   includeSubtasks?: boolean,
  *   sprint?: 'none' | uuid  // 'none' = the backlog (not in any sprint), a uuid = that sprint's issues
+ *   dueFrom?, dueTo?: 'YYYY-MM-DD'   // due date in this range, both days included (the calendar)
  *   due?: 'overdue' | 'soon' | 'none', today?: 'YYYY-MM-DD'   // deadlines; finished issues are never overdue or due soon
  * }
  */
@@ -70,6 +73,9 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
     where.push(`i.due_date BETWEEN ${p}::date AND ${p}::date + ${DUE_SOON_DAYS} AND i.status_category <> 'DONE'`);
   }
 
+  if (filters.dueFrom) where.push(`i.due_date >= ${add(filters.dueFrom)}::date`);
+  if (filters.dueTo) where.push(`i.due_date <= ${add(filters.dueTo)}::date`);
+
   if (filters.search) {
     const p = add(`%${escapeLike(filters.search)}%`);
     where.push(`(i.title ILIKE ${p} OR i.key ILIKE ${p})`);
@@ -81,14 +87,16 @@ export function buildListFilter({ projectId, userId, filters = {} }) {
 /**
  * @param statusOrderParam  for sort=status: the placeholder (e.g. "$7::text[]") of the workflow's status keys
  *                          in map order, so statuses of one category keep the Manager's order
+ * @param todayParam        for sort=score and sort=backlog: the placeholder of today's date
  */
-export function buildOrderBy(sort = 'created', order = 'desc', statusOrderParam = null) {
-  // The backlog order is fixed by the spec: most important first, ties broken by the oldest.
-  if (sort === 'backlog') return `${SORTS.priority} DESC, i.created_at ASC, i.number ASC`;
+export function buildOrderBy(sort = 'created', order = 'desc', statusOrderParam = null, todayParam = null) {
+  // The backlog order is fixed: highest smart priority first (finished issues last), ties broken by the oldest.
+  if (sort === 'backlog') return `${scoreSql(todayParam)} DESC, i.created_at ASC, i.number ASC`;
   const expr = SORTS[sort] ?? SORTS.created;
   const dir = order === 'asc' ? 'ASC' : 'DESC';
-  // Issues without a due date come last whichever way the list is sorted.
-  if (sort === 'due') return `i.due_date ${dir} NULLS LAST, i.number ${dir}`;
+  if (sort === 'score') return `${scoreSql(todayParam)} ${dir}, i.number ${dir}`;
+  // Open work first; inside each part the issues without a due date come last whichever way it is sorted.
+  if (sort === 'due') return `(i.status_category = 'DONE') ASC, i.due_date ${dir} NULLS LAST, i.number ${dir}`;
   const within = sort === 'status' && statusOrderParam ? `, array_position(${statusOrderParam}, i.status::text) ${dir}` : '';
   return `${expr} ${dir}${within}, i.number ${dir}`;
 }

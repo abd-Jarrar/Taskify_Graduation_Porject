@@ -25,10 +25,14 @@ import { publish } from '../events/publisher.js';
 import { diffIssue, logActivity } from './activityLog.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { resolveUsers } from './identityClient.js';
+import { logReopened, releaseReopened } from './reopened.js';
 import { getIssueTypes, getMembership, getWorkflow } from './projectClient.js';
 import { getActiveSprint } from './sprintRead.js';
-import { todayString } from '../domain/sprintRules.js';
+import { clientToday } from '../utils/clientDay.js';
+import { priorityScore, scoreSql } from '../domain/priorityScore.js';
 import { MY_TASKS_LIMIT, myTasksFilter, myTasksOrderBy } from '../domain/myTasks.js';
+
+const CALENDAR_LIMIT = 500;
 
 const projectNotFound = () => notFound('PROJECT_NOT_FOUND', 'Project not found');
 const issueNotFound = () => notFound('ISSUE_NOT_FOUND', 'Issue not found');
@@ -57,12 +61,15 @@ export async function loadWithAccess(user, key) {
   }
 }
 
-/** Only a Manager may set an assignee, and the assignee must be a project member (checked fresh). */
+/** Only a Manager may set an assignee, and the assignee must be a project member with an active account (checked fresh). */
 async function resolveAssignee(access, projectId, assigneeId) {
   if (assigneeId == null) return null;
   if (!canAssign(access)) throw forbidden('FORBIDDEN', 'Only a project Manager can assign issues');
   const m = await getMembership(projectId, assigneeId, { fresh: true });
   if (!m.isMember) throw badRequest('ASSIGNEE_NOT_MEMBER', 'The assignee must be a member of the project');
+  const assignee = (await resolveUsers([assigneeId], { fresh: true })).get(assigneeId);
+  if (assignee.unavailable) throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'The assignee cannot be checked right now, try again');
+  if (!assignee.isActive) throw badRequest('ASSIGNEE_INACTIVE', 'The assignee account is deactivated or deleted');
   return assigneeId;
 }
 
@@ -85,8 +92,10 @@ function mapIssue(r, { users, types }, { description = false } = {}) {
     parentKey: r.parent_key ?? null,
     sprintId: r.sprint_id ?? null,
     dueDate: r.due_date ?? null,
+    score: priorityScore({ priority: r.priority, dueDate: r.due_date, done: r.status_category === 'DONE' }, clientToday()), // null when finished
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    completedAt: r.completed_at ?? null,
   };
   if (description) out.description = r.description;
   if (r.subtask_total != null) out.subtasks = { total: r.subtask_total, done: r.subtask_done };
@@ -106,8 +115,9 @@ async function insertIssue(client, f) {
   const number = c[0].last_number;
   const { rows } = await client.query(
     `INSERT INTO issues (project_id, project_key, number, key, type_id, title, description, priority, status,
-                         status_category, assignee_id, reporter_id, parent_id, sprint_id, due_date)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
+                         status_category, assignee_id, reporter_id, parent_id, sprint_id, due_date, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::varchar, $11, $12, $13, $14, $15,
+             CASE WHEN $10::varchar = 'DONE' THEN now() END) RETURNING *`,
     [
       f.projectId, f.projectKey, number, formatKey(f.projectKey, number), f.typeId, f.title, f.description,
       f.priority, f.status.key, f.status.category, f.assigneeId, f.reporterId, f.parentId ?? null, f.sprintId ?? null,
@@ -218,7 +228,7 @@ export async function listIssues(user, projectId, q) {
     filters: {
       status: q.status, statusCategory: q.statusCategory, priority: q.priority, typeIds: q.typeId, assignee: q.assignee,
       search: q.search, includeSubtasks: q.includeSubtasks, sprint: q.sprint,
-      due: q.due, today: todayString(),
+      due: q.due, today: clientToday(),
     },
   });
   const workflow = q.status?.length || q.sort === 'status' ? await getWorkflow(projectId) : null;
@@ -227,6 +237,15 @@ export async function listIssues(user, projectId, q) {
   // Sorting by status follows the workflow: by category first, then the order of the statuses on the map.
   const statusOrder = q.sort === 'status' ? workflow.statuses.map((s) => s.key) : null;
 
+  // Parameters only the ORDER BY needs; they come after LIMIT and OFFSET.
+  const orderParams = [];
+  const addOrderParam = (value) => `$${params.length + 2 + orderParams.push(value)}`;
+  const orderBy = buildOrderBy(
+    q.sort, q.order,
+    statusOrder ? `${addOrderParam(statusOrder)}::text[]` : null,
+    ['score', 'backlog'].includes(q.sort) ? addOrderParam(clientToday()) : null,
+  );
+
   const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
   const { rows } = await query(
     `SELECT i.*, p.key AS parent_key,
@@ -234,9 +253,9 @@ export async function listIssues(user, projectId, q) {
             (SELECT COUNT(*)::int FROM issues s WHERE s.parent_id = i.id AND s.status_category = 'DONE') AS subtask_done
      FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
      WHERE ${whereSql}
-     ORDER BY ${buildOrderBy(q.sort, q.order, statusOrder ? `$${params.length + 3}::text[]` : null)}
+     ORDER BY ${orderBy}
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-    [...params, q.pageSize, (q.page - 1) * q.pageSize, ...(statusOrder ? [statusOrder] : [])],
+    [...params, q.pageSize, (q.page - 1) * q.pageSize, ...orderParams],
   );
 
   const [types, users] = await Promise.all([
@@ -250,16 +269,65 @@ export async function listIssues(user, projectId, q) {
 }
 
 /**
+ * The project calendar: issues and subtasks whose due date is in the range, by day and then by smart priority.
+ * Answer: { data, total, limit }   total > data.length when there are more than CALENDAR_LIMIT
+ */
+export async function getCalendar(user, projectId, q) {
+  await projectAccess(user, projectId);
+  const { whereSql, params } = buildListFilter({
+    projectId,
+    userId: user.id,
+    filters: {
+      priority: q.priority, typeIds: q.typeId, assignee: q.assignee, includeSubtasks: true,
+      statusCategory: q.openOnly ? ['TODO', 'IN_PROGRESS'] : undefined, dueFrom: q.from, dueTo: q.to,
+    },
+  });
+  const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
+  const { rows } = await query(
+    `SELECT i.*, p.key AS parent_key FROM issues i LEFT JOIN issues p ON p.id = i.parent_id
+     WHERE ${whereSql}
+     ORDER BY i.due_date, ${scoreSql(`$${params.length + 1}`)} DESC, i.number
+     LIMIT ${CALENDAR_LIMIT}`,
+    [...params, clientToday()],
+  );
+  const [types, users] = await Promise.all([
+    getIssueTypes(projectId), resolveUsers(rows.flatMap((r) => [r.assignee_id, r.reporter_id])),
+  ]);
+  return { data: rows.map((r) => mapIssue(r, { users, types })), total: c[0].total, limit: CALENDAR_LIMIT };
+}
+
+/**
  * "My tasks": the caller's open issues and subtasks in every project they belong to, most urgent first
  * (order in domain/myTasks.js), at most MY_TASKS_LIMIT. Each one carries its project key and its status
  * name and colour, because the page mixes projects with different workflows.
  * Removing a member unassigns their open work through an event, so for the moment in between the
  * membership is checked here as well and other projects are left out.
- * Answer: { data, total, limit, today }
+ * Answer: { data, total, limit, today, projects, incomplete }
+ *   projects    every project with open work of the caller, whatever the filter: [{ id, key, count }]
+ *   incomplete  true when a project could not be read right now and its tasks are missing
  */
 export async function listMyTasks(user, q) {
-  const today = todayString();
-  const { whereSql, params } = myTasksFilter({ userId: user.id, projectId: q.projectId });
+  const { rows: mine } = await query(
+    `SELECT project_id AS id, MAX(project_key) AS key, COUNT(*)::int AS count
+     FROM issues i WHERE ${myTasksFilter({ userId: user.id }).whereSql} GROUP BY project_id ORDER BY key`,
+    [user.id],
+  );
+  const failures = [];
+  const context = new Map(); // project id -> { types, workflow }
+  await Promise.all(mine.map(async ({ id }) => {
+    try {
+      const { isMember } = await getMembership(id, user.id);
+      if (!isMember) return;
+      const [types, workflow] = await Promise.all([getIssueTypes(id), getWorkflow(id)]);
+      context.set(id, { types, workflow });
+    } catch (err) {
+      if (!(err instanceof AppError && err.status === 404)) failures.push(err);
+    }
+  }));
+  // One project that fails must not hide the others, but when none can be read it is an error.
+  if (failures.length && !context.size) throw failures[0];
+
+  const { whereSql, params } = myTasksFilter({ userId: user.id, projectIds: [...context.keys()], ...q });
   const { rows: c } = await query(`SELECT COUNT(*)::int AS total FROM issues i WHERE ${whereSql}`, params);
   const { rows } = await query(
     `SELECT i.*, p.key AS parent_key, p.title AS parent_title,
@@ -269,25 +337,13 @@ export async function listMyTasks(user, q) {
      WHERE ${whereSql}
      ORDER BY ${myTasksOrderBy(`$${params.length + 1}`)}
      LIMIT $${params.length + 2}`,
-    [...params, today, MY_TASKS_LIMIT],
+    [...params, clientToday(), MY_TASKS_LIMIT],
   );
-
-  const projectIds = [...new Set(rows.map((r) => r.project_id))];
-  const projects = new Map(await Promise.all(projectIds.map(async (id) => {
-    const membership = await getMembership(id, user.id).catch((err) => {
-      if (err instanceof AppError && err.status === 404) return { isMember: false };
-      throw err;
-    });
-    if (!membership.isMember) return [id, null];
-    const [types, workflow] = await Promise.all([getIssueTypes(id), getWorkflow(id)]);
-    return [id, { types, workflow }];
-  })));
-  const visible = rows.filter((r) => projects.get(r.project_id));
-  const users = await resolveUsers(visible.flatMap((r) => [r.assignee_id, r.reporter_id]));
+  const users = await resolveUsers(rows.flatMap((r) => [r.assignee_id, r.reporter_id]));
 
   return {
-    data: visible.map((r) => {
-      const { types, workflow } = projects.get(r.project_id);
+    data: rows.map((r) => {
+      const { types, workflow } = context.get(r.project_id);
       return {
         ...mapIssue(r, { users, types }),
         projectKey: r.project_key,
@@ -295,9 +351,11 @@ export async function listMyTasks(user, q) {
         statusInfo: statusOut(findStatus(workflow, r.status)) ?? { key: r.status, name: r.status, color: null, category: r.status_category },
       };
     }),
-    total: c[0].total - (rows.length - visible.length),
+    total: c[0].total,
     limit: MY_TASKS_LIMIT,
-    today,
+    today: clientToday(),
+    projects: mine.filter((p) => context.has(p.id)),
+    incomplete: failures.length > 0,
   };
 }
 
@@ -412,7 +470,10 @@ export async function updateIssue(user, key, body) {
   }
   let newAssignee;
   if (body.assigneeId !== undefined) {
-    newAssignee = await resolveAssignee(access, row.project_id, body.assigneeId);
+    // The same person again is no assignment: finished work may still belong to someone who left.
+    newAssignee = body.assigneeId && body.assigneeId === row.assignee_id
+      ? row.assignee_id
+      : await resolveAssignee(access, row.project_id, body.assigneeId);
     set('assignee_id', newAssignee);
   }
 
@@ -480,8 +541,18 @@ export async function changeStatus(user, key, { status, confirm }) {
     fromCategory: row.status_category, toCategory: target.category,
   };
   const updated = await inTransaction(async (client) => {
+    // Lock the sprint before the issue (the same order as completing a sprint), so it cannot be completed in between.
+    if (row.sprint_id) await client.query('SELECT 1 FROM sprints WHERE id = $1 FOR SHARE', [row.sprint_id]);
+    // Everything above was decided on `row`; if someone else moved the issue meanwhile, decide again.
+    const { rows: [now] } = await client.query('SELECT status, assignee_id FROM issues WHERE id = $1 FOR UPDATE', [row.id]);
+    if (!now) throw issueNotFound();
+    if (now.status !== row.status || (!isManager && now.assignee_id !== row.assignee_id)) {
+      throw conflict('ISSUE_CHANGED', 'Someone else changed this issue at the same moment. Reload and try again');
+    }
     const { rows } = await client.query(
-      'UPDATE issues SET status = $1, status_category = $2, updated_at = now() WHERE id = $3 RETURNING *',
+      `UPDATE issues SET status = $1, status_category = $2::varchar, updated_at = now(),
+              completed_at = CASE WHEN $2::varchar = 'DONE' THEN COALESCE(completed_at, now()) END
+       WHERE id = $3 RETURNING *`,
       [status, target.category, row.id],
     );
     await publish('issue.status_changed', {
@@ -491,6 +562,13 @@ export async function changeStatus(user, key, { status, confirm }) {
     await logActivity(client, {
       projectId: row.project_id, actorId: user.id, action: 'STATUS_CHANGED', issue: row, details: move,
     });
+    if (target.category !== 'DONE') {
+      const [reopened] = await releaseReopened(client, { issueId: row.id });
+      if (reopened) {
+        await logReopened(client, row.project_id, user.id, reopened);
+        return { ...rows[0], sprint_id: null };
+      }
+    }
     return rows[0];
   });
   return buildDetail(user, updated, access);

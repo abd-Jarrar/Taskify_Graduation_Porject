@@ -19,7 +19,7 @@ export const RULES = [
 
   // Issue Service (must come BEFORE the generic /projects rule)
   { name: 'project-issues', pattern: /^\/projects\/[^/]+\/issues(\/|$)/, service: 'issue' },
-  { name: 'project-sprints', pattern: /^\/projects\/[^/]+\/(sprints|dashboard|activity)(\/|$)/, service: 'issue' },
+  { name: 'project-sprints', pattern: /^\/projects\/[^/]+\/(sprints|dashboard|activity|workload|reports)(\/|$)/, service: 'issue' },
 
   // Project Service (projects, members, issue types)
   { name: 'projects', pattern: /^\/projects(\/|$)/, service: 'project' },

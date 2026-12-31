@@ -13,7 +13,7 @@ npm install
 npm run dev              # migrations run automatically, listens on :4004
 npm test
 ```
-Set `RABBITMQ_URL` (the same value in every service). Without it this service starts but never receives events.
+`RABBITMQ_URL` must have the same value in every service, or be empty in every one; then the services call `POST /internal/events` here directly.
 Clients reach it only through the gateway: `http://localhost:4000/api/notifications`.
 
 ## What creates a notification
@@ -21,9 +21,11 @@ Clients reach it only through the gateway: `http://localhost:4000/api/notificati
 |---|---|---|
 | `member.added` | the new member | You were added to the project "X" as Developer |
 | `issue.assigned` | the assignee | WEB-1 was assigned to you |
+| `issue.due_tomorrow` | the assignee | WEB-1 is due tomorrow (2026-12-31) |
+| `issue.overdue` | the assignee | WEB-1 is overdue (it was due on 2026-12-31) |
 | `issue.status_changed` | the issue's reporter and assignee, except whoever made the change | WEB-1 moved from To Do to In Progress |
 
-Never to the person who did the action. Comments, sprint extensions and email are not built yet.
+Never to the person who did the action. Comments are described below; sprint extensions send no notification, and nothing is sent by email.
 Also handled: `project.deleted` and `user.deleted` remove the related notifications.
 
 ## API (clients prefix `/api`). All need a Bearer token and only ever touch the caller's own notifications

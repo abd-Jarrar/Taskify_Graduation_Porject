@@ -81,12 +81,12 @@ Do **not** expose `/internal` through the API Gateway. The Project Service must 
 ## Integration with other services
 
 - **API Gateway:** verify the JWT with the same `JWT_ACCESS_SECRET` and `JWT_ISSUER` (HS256). Claims: `sub` = user id, `role` = `ADMIN`/`MEMBER`. Project roles are intentionally **not** in the token.
-- **Events** (`src/events/publisher.js`): `user.deactivated` and `user.deleted` are emitted. Today they are only logged; wire the message broker there when it exists. Project/Issue services should remove memberships and unassign issues on these events.
+- **Events** (`src/events/publisher.js`): `user.deactivated` and `user.deleted` are emitted. They go through the outbox to RabbitMQ, or straight to the other services when `RABBITMQ_URL` is empty. Project removes the memberships of a deleted user, Issue unassigns their open issues.
 
 ## Security decisions
 - Passwords hashed with bcrypt (cost 12), length 8-72, must include a letter and a number.
 - Login does not reveal whether an email exists (same error, constant-time dummy compare).
-- Access tokens last 15 min. Refresh tokens are random, stored only as SHA-256 hashes, rotated on every use; reusing an old one revokes all of that user's sessions.
+- Access tokens last 15 min. Refresh tokens are random, stored only as SHA-256 hashes, rotated on every use; reusing an old one revokes all of that user's sessions. For 20 seconds after a refresh the old one is still accepted (two tabs refreshing together), unless the user signed out or changed the password in between.
 - Rate limits on login (failed attempts), register, refresh; helmet headers; 10kb JSON body limit.
 - Avatar upload: random server-side file name, size limit, mimetype and file-signature check.
 - Registration can't set a role (unknown fields are dropped).
@@ -102,7 +102,7 @@ src/
   routes/      auth, users, admin, internal
   services/    authService, userService, adminService
   validation/  zod schemas
-  events/      publisher (broker hook)
+  events/      publisher (outbox), broker (RabbitMQ), http (without RabbitMQ)
 tests/         unit tests (node:test)
 ```
 

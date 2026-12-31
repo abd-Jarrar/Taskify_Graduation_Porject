@@ -12,7 +12,7 @@ test('Arabic and English have exactly the same keys', () => {
 });
 
 test('every text has the same {placeholders} in both languages', () => {
-  const names = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
+  const names = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((n, i, all) => all.indexOf(n) === i).sort().join();
   for (const key of Object.keys(en)) {
     assert.equal(names(ar[key]), names(en[key]), `placeholders differ for ${key}`);
   }
@@ -32,4 +32,12 @@ test('translate fills placeholders, falls back to English, then to the key', () 
 test('the error codes the backends send have a message', async () => {
   const codes = ['INVALID_CREDENTIALS', 'EMAIL_TAKEN', 'ALREADY_MEMBER', 'LAST_MANAGER', 'KEY_TAKEN', 'TOO_MANY_REQUESTS', 'FORBIDDEN', 'PROJECT_NOT_FOUND', 'ISSUE_NOT_FOUND'];
   for (const c of codes) assert.ok(`err.${c}` in en && `err.${c}` in ar, c);
+});
+
+test('counted words follow the rules of the language', () => {
+  const late = (n) => translate(ar, 'due.overdueBy', { n }, 'ar');
+  assert.deepEqual([1, 2, 5, 11, 100].map(late), ['متأخرة يومًا واحدًا', 'متأخرة يومين', 'متأخرة 5 أيام', 'متأخرة 11 يومًا', 'متأخرة 100 يوم']);
+  assert.equal(translate(en, 'due.inDays', { n: 1 }), 'In 1 day');
+  assert.equal(translate(en, 'due.inDays', { n: 3 }), 'In 3 days');
+  assert.equal(translate({}, 'due.inDays', { n: 3 }, 'ar'), 'In 3 days'); // the English fallback keeps English rules
 });

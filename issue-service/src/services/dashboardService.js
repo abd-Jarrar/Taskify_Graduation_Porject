@@ -1,6 +1,6 @@
 import { query } from '../db/pool.js';
 import { buildBurndown } from '../domain/dashboardRules.js';
-import { todayString } from '../domain/sprintRules.js';
+import { clientToday } from '../utils/clientDay.js';
 import { resolveUsers } from './identityClient.js';
 import { projectAccess } from './issueService.js';
 import { mapActivityRows } from './activityService.js';
@@ -62,7 +62,7 @@ async function burndownOf(projectId, sprint) {
     [projectId, issues.map((i) => i.id)],
   );
   return buildBurndown({
-    start: sprint.startDate, end: sprint.endDate, today: todayString(),
+    start: sprint.startDate, end: sprint.endDate, today: clientToday(),
     issues,
     moves: moves.map((m) => ({ issueId: m.issue_id, from: m.from_status, to: m.to_status, day: m.day })),
   });

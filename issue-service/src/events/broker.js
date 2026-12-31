@@ -68,10 +68,11 @@ export async function sendToBroker(row) {
 
 /**
  * Starts consuming `queue` for the given routing keys; reconnects by itself.
+ * `prefetch`: how many messages are handled at the same time; 1 keeps them strictly in order.
  * `handle(envelope)` must be idempotent and must throw on failure.
  * Returns { stop() }.
  */
-export function startConsumer({ queue, bindings, handle }) {
+export function startConsumer({ queue, bindings, handle, prefetch = 10 }) {
   let stopped = false;
   let current = null;
 
@@ -90,7 +91,7 @@ export function startConsumer({ queue, bindings, handle }) {
           arguments: { 'x-dead-letter-exchange': DEAD_EXCHANGE, 'x-dead-letter-routing-key': queue },
         });
         for (const key of bindings) await ch.bindQueue(queue, EXCHANGE, key);
-        await ch.prefetch(10);
+        await ch.prefetch(prefetch);
         await ch.consume(queue, (msg) => {
           if (msg) handleDelivery({ channel: ch, msg, handle, log: logger }).catch((e) => logger.error('delivery crashed', { error: e.message }));
         });

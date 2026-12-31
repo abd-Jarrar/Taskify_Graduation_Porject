@@ -27,7 +27,7 @@ async function main() {
         handle: ({ id, event, payload }) => dispatch(event, payload, id),
       })
     : null;
-  if (!brokerEnabled) logger.warn('RABBITMQ_URL is not set: no events will be received, so no notifications will be created');
+  if (!brokerEnabled) logger.info('RABBITMQ_URL is not set: events arrive through POST /internal/events');
 
   cleanup();
   const timer = setInterval(cleanup, 3600_000);

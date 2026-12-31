@@ -101,7 +101,7 @@ test('deadline filters: overdue and due soon skip finished issues; "none" has no
   assert.deepEqual(none.params, ['p']); // today is only sent when it is used
 });
 
-test('sorting by due date puts issues without one last, both ways', () => {
-  assert.equal(buildOrderBy('due', 'asc'), 'i.due_date ASC NULLS LAST, i.number ASC');
-  assert.equal(buildOrderBy('due', 'desc'), 'i.due_date DESC NULLS LAST, i.number DESC');
+test('sorting by due date: open work first, issues without a date last, both ways', () => {
+  assert.equal(buildOrderBy('due', 'asc'), "(i.status_category = 'DONE') ASC, i.due_date ASC NULLS LAST, i.number ASC");
+  assert.equal(buildOrderBy('due', 'desc'), "(i.status_category = 'DONE') ASC, i.due_date DESC NULLS LAST, i.number DESC");
 });

@@ -150,7 +150,7 @@ textarea { width: 100%; resize: vertical; }
 .alert-ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: .35rem; text-align: center; color: var(--muted); padding: 3rem 1rem; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--surface); }
 .empty strong { color: var(--text-2); font-size: 1rem; }
-.empty p { margin: 0 0 .5rem; }
+.empty-text { margin: 0 0 .5rem; }
 .empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); margin-bottom: .3rem; }
 .spinner { text-align: center; color: var(--muted); padding: 2.5rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 1rem; }
@@ -429,8 +429,75 @@ textarea { width: 100%; resize: vertical; }
 
 /* ---- My tasks page (pages/MyTasksPage.jsx) ---- */
 .task-group h2 { display: flex; align-items: center; gap: .45rem; font-size: 1rem; margin: 1.2rem 0 .6rem; }
-.task-group h2 .count { font-size: .78rem; font-weight: 700; color: var(--muted); background: #eef0f5; border-radius: 999px; padding: 0 .5rem; }
+.task-group h2 .count { margin-inline-start: 0; box-shadow: none; font-size: .78rem; font-weight: 700; color: var(--muted); background: #eef0f5; border-radius: 999px; padding: 0 .5rem; }
 .task-group-overdue h2 { color: #b91c1c; }
 .task-group-soon h2 { color: #a16207; }
 .plain-link { color: inherit; text-decoration: none; }
 .plain-link:hover { text-decoration: underline; }
+
+/* ---- smart priority (ScoreBadge in components/ui.jsx) ---- */
+.score-wrap { display: inline-flex; align-items: center; gap: .5rem; }
+.score { display: inline-block; min-width: 2.2rem; text-align: center; padding: .05rem .4rem; border-radius: 6px; font-size: .78rem; font-weight: 800; font-variant-numeric: tabular-nums; background: #eceff5; color: #475569; }
+.score-high { background: #fef3c7; color: #92400e; }
+.score-urgent { background: #fee2e2; color: #b91c1c; }
+
+/* ---- calendar (components/Calendar.jsx) ---- */
+.cal-head h2 { margin: 0 .4rem; }
+.cal-arrow { display: inline-block; font-size: 1.15rem; line-height: 1; }
+[dir='rtl'] .cal-arrow { transform: scaleX(-1); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.cal-weekday { background: #fafbfd; color: var(--muted); font-size: .76rem; font-weight: 700; text-align: center; padding: .45rem .2rem; }
+.cal-day { background: var(--surface); min-height: 108px; padding: .35rem; display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.cal-day.other { background: #f8f9fc; }
+.cal-day.other .cal-num { color: #a3adbf; }
+.cal-num { display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6rem; font-size: .82rem; font-weight: 700; color: var(--text-2); }
+.cal-day.today .cal-num { background: var(--primary); color: #fff; border-radius: 50%; }
+.cal-long { display: none; font-weight: 700; }
+.cal-item { display: block; width: 100%; text-align: start; font: inherit; font-size: .76rem; line-height: 1.35; padding: .15rem .4rem; border: 0; border-inline-start: 3px solid; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-item:hover { filter: brightness(.96); }
+.cal-key { font-weight: 700; }
+.cal-later { background: #e8f1fd; color: #1e4f8f; border-color: var(--chart-1); }
+.cal-overdue { background: #fee2e2; color: #991b1b; border-color: #dc2626; }
+.cal-today, .cal-soon { background: #fef3c7; color: #854d0e; border-color: #d97706; }
+.cal-done { background: #eceff5; color: #64748b; border-color: #94a3b8; }
+.cal-item.cal-done { text-decoration: line-through; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin-top: .7rem; }
+.cal-swatch { display: inline-block; width: 14px; height: 14px; border-width: 0; border-inline-start-width: 3px; border-style: solid; border-radius: 3px; margin-inline-end: .35rem; vertical-align: -2px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
+.seg button { display: inline-flex; align-items: center; gap: .35rem; padding: .48rem .8rem; border: 0; background: none; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+.seg button.on { background: var(--primary-soft); color: var(--primary); }
+@media (max-width: 760px) {
+  /* Seven columns do not fit: show the days that have work, one under the other. */
+  .cal-grid { display: flex; flex-direction: column; }
+  .cal-weekday, .cal-day.empty-day, .cal-day.other, .cal-num { display: none; }
+  .cal-long { display: inline; }
+  .cal-day { min-height: 0; padding: .6rem .7rem; gap: .4rem; }
+  .suggest-list .grow { flex-basis: 100%; }
+  .cal-item { font-size: .88rem; padding: .4rem .6rem; }
+}
+
+/* ---- workload and reports (components/project/ReportsTab.jsx) ---- */
+.num-bad { color: #b91c1c; font-weight: 700; }
+.suggest-list { list-style: none; margin: 0; padding: 0; }
+.suggest-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.suggest-list li:last-child { border-bottom: 0; }
+.panel > .bar-rows { max-width: 720px; margin-bottom: .6rem; }
+.report .stat-tiles { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 1.2rem; }
+.report .stat-n { font-size: 1.6rem; }
+.report-charts { margin-bottom: 1.2rem; }
+
+/* ---- profile photo ---- */
+.avatar-row { display: flex; align-items: center; gap: 1rem; }
+.avatar-row .toolbar { margin-bottom: .3rem; }
+
+/* ---- issue tables on a phone: one card per issue, so the due date and the rest are visible without scrolling ---- */
+@media (max-width: 760px) {
+  .issues-table, .issues-table tbody { display: block; }
+  .issues-table thead { display: none; }
+  .issues-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .7rem .9rem; border-bottom: 1px solid var(--line); }
+  .issues-table tr:last-child { border-bottom: 0; }
+  .issues-table td { padding: 0; border: 0; }
+  .issues-table td:empty { display: none; }
+  .issues-table td:first-child { font-weight: 700; font-size: .84rem; }
+  .issues-table td:nth-child(2) { flex: 1 0 100%; order: -1; font-weight: 600; }
+}
